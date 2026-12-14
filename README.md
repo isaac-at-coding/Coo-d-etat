@@ -4,7 +4,15 @@ A turn-based artillery game for Logos Basecamp. Lead a flock of pigeons against 
 
 ## Play the beta
 
-Download both LGX packages from [Releases](../../releases). In Basecamp, open **Package Manager → Install Local Package**. Install `coo_d_etat_core.lgx` first, then `coo_d_etat.lgx`. Open **Coo d’État** and choose **Practice** to try a match.
+1. Download both LGX packages from [Releases](../../releases).
+2. In Basecamp, open **Package Manager** and install **Delivery Module** (0.3.3 or newer) from the Logos Official list, if you do not have it already. Basecamp does not add it for you.
+3. Choose **Install Local Package** and install `coo_d_etat_core.lgx`.
+4. Choose **Install Local Package** again and install `coo_d_etat.lgx`.
+5. Open **Coo d’État** from the sidebar and choose **Practice**.
+
+If the game's icon shows a red ✕, Delivery Module is missing. Install it, then restart Basecamp.
+
+Basecamp warns that the packages are unsigned and asks you to confirm each install. That is expected for this beta.
 
 The beta targets Apple Silicon Macs and uses unsigned LGX test packages. Live RLN claims are unverified.
 
