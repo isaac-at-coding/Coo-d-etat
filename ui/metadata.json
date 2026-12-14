@@ -1,0 +1,26 @@
+{
+  "name": "coo_d_etat",
+  "display_name": "Coo d’État",
+  "icon": "icon.png",
+  "version": "0.6.0",
+  "type": "ui_qml",
+  "category": "games",
+  "description": "Single-player pigeon battles against the computer.",
+  "view": "qml/Main.qml",
+  "dependencies": [
+    "coo_d_etat_core"
+  ],
+  "nix": {
+    "packages": {
+      "build": [],
+      "runtime": []
+    },
+    "external_libraries": [],
+    "cmake": {
+      "find_packages": [],
+      "extra_sources": [],
+      "extra_include_dirs": [],
+      "extra_link_libraries": []
+    }
+  }
+}

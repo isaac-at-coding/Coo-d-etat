@@ -1,0 +1,9 @@
+set -eu
+d="$PWD/.build/bc"
+mkdir -p "$d"
+cd core
+g=$(echo /nix/store/lxb0*/bin/logos-cpp-generator)
+"$g" --header-to-lidl src/coo_d_etat_core_impl.h --impl-class CooDEtatCoreImpl --metadata metadata.json -o "$d/coo_d_etat_core.lidl"
+"$g" --lidl "$d/coo_d_etat_core.lidl" --backend cdylib --impl-class CooDEtatCoreImpl --impl-header coo_d_etat_core_impl.h --output-dir "$d"
+/nix/store/dhaqw*/bin/logos-qt-host-generator --lidl "$d/coo_d_etat_core.lidl" --backend cdylib --output-dir "$d"
+"$g" --metadata "$PWD/metadata.json" --umbrella --api-style lp --dep delivery_module=$(echo /nix/store/jhpl*/share/logos/delivery_module.lidl) --dep rln_module=$(echo /nix/store/jhpl*/share/logos/rln_module.lidl) --output-dir "$d"

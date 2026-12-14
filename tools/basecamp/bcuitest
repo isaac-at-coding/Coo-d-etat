@@ -1,0 +1,18 @@
+set -eu
+source tools/basecamp/env.sh
+export QT_QUICK_CONTROLS_STYLE=Basic
+qd=$(echo /nix/store/fn7iq*-qtdeclarative-6.9.2)
+inc+=(-I"$qd/include" -I"$qb/include" -F"$qd/lib" -I"$qb/lib/QtGui.framework/Headers" -I"$qd/lib/QtQml.framework/Headers" -I"$qd/lib/QtQuick.framework/Headers")
+"$qb/libexec/moc" "${inc[@]}" core/test/duel_ui.cpp -o "$d/duel_ui.moc"
+objs=()
+for f in core/gk/{record,check,pow,claim,beacon,session,host,score,board}.cpp core/src/{coo_d_etat,coo_d_etat_host}.cpp;do objs+=("$d/$(basename "$f").o"); done
+clang++ -std=c++17 -include arm_acle.h "${inc[@]}" core/test/duel_ui.cpp "${objs[@]}" -framework QtCore -framework QtQuick -framework QtGui -framework QtQml -L"$SODIUM_LIB" -lsodium -L"$CURL_LIB" -lcurl -o "$d/duel_ui"
+export QT_PLUGIN_PATH="$qb/lib/qt-6/plugins:$qd/lib/qt-6/plugins"
+export QML_IMPORT_PATH="$qd/lib/qt-6/qml:$(echo /nix/store/2a4dy*/src/qml)"
+if [[ ${1:-} == --solo ]]; then
+ COO_TEST_SOLO=1 "$d/duel_ui" "$d/solo/qml/Main.qml"
+ COO_TEST_CLAIMS=1 "$d/duel_ui" "$d/solo/qml/Main.qml"
+ exit 0
+fi
+"$d/duel_ui" "$PWD/Basecamp-dev/view/qml/Main.qml"
+COO_TEST_CLAIMS=1 "$d/duel_ui" "$PWD/Basecamp-dev/view/qml/Main.qml"

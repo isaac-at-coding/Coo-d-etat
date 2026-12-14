@@ -1,0 +1,42 @@
+{
+  "name": "coo_d_etat_core",
+  "display_name": "Coo d’État Core",
+  "icon": "icon.png",
+  "version": "0.6.0",
+  "type": "core",
+  "interface": "universal",
+  "category": "games",
+  "description": "Single-player GameKit rules and replay verification for Coo d’État.",
+  "main": "coo_d_etat_core_plugin",
+  "dependencies": [
+    {
+      "name": "delivery_module",
+      "version": ">=0.3.3"
+    }
+  ],
+  "nix": {
+    "packages": {
+      "build": [
+        "libsodium",
+        "curl"
+      ],
+      "runtime": [
+        "libsodium",
+        "curl"
+      ]
+    },
+    "external_libraries": [],
+    "cmake": {
+      "find_packages": [],
+      "extra_sources": [],
+      "extra_include_dirs": [
+        "src",
+        "gk"
+      ],
+      "extra_link_libraries": []
+    }
+  },
+  "optional_dependencies": [
+    "rln_module"
+  ]
+}

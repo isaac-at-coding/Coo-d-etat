@@ -1,0 +1,240 @@
+#include "coo_d_etat_host.h"
+#include "coo_d_etat.h"
+#include "duel.h"
+
+using nlohmann::json;
+
+namespace coo_d_etat {
+
+static bool applySetup(json& p,const json& setup){
+    if(!setup.is_object()) return false;
+    for(auto it=setup.begin();it!=setup.end();++it){
+        const auto& k=it.key();
+        const auto& v=it.value();
+        if(k=="teamSize"){
+            if(!v.is_number_integer() || v<1 || v>6) return false;
+            p["playerPigeons"]=p["enemyPigeons"]=v;
+        } else if(k=="weather" || k=="env" || k=="turnSeconds"){
+            if(!v.is_number_integer() || v< -1 || v>60) return false;
+            if(k=="weather" && (v<0 || v>1))return false;
+            p[k]=v;
+        } else if(k=="wind" || k=="crates"){
+            if(!v.is_boolean()) return false;
+            p[k]=v;
+        } else return false;
+    }
+    Params validated;
+    std::string why;
+    return Params::fromJson(p,validated,why);
+}
+
+// Keep custom practice sessions separate from the host that owns claims and scores.
+static void attachLevel(gk::Host* h);
+static json levelData(const CooDEtatGame& g){
+    json hm = json::array();
+    for (uint16_t y : g.initialHeightmap()) hm.push_back(y);
+    return json{
+        {"w", kW}, {"h", kH}, {"waterY", kWaterY},
+        {"edgeMargin", kEdgeMargin}, {"env", static_cast<int>(g.env())},
+        {"heightmap", hm},{"districts",g.districts()},{"blocks",g.blocks()}
+    };
+}
+
+std::string MatchHost::newGame(const std::string& options) {
+    const auto opts=json::parse(options,nullptr,false);
+#ifdef COO_SOLO
+    if(opts.contains("duel"))return R"({"ok":false,"error":"Single-player build"})";
+#endif
+    if(opts.contains("duel")){
+        if(!opts.is_object() || !opts.contains("practice") || opts["practice"]!=true ||
+           (opts["duel"]!="local" && opts["duel"]!="host" && opts["duel"]!="join") ||
+           (opts.contains("invite") && !opts["invite"].is_string()))
+            return R"({"ok":false,"error":"Invalid multiplayer request"})";
+        auto raw=Params().toJson();
+        Params settings; std::string why;
+        if((opts.contains("setup") && !applySetup(raw,opts["setup"])) || !Params::fromJson(raw,settings,why))
+            return R"({"ok":false,"error":"Invalid multiplayer settings"})";
+        auto next=std::make_shared<Duel>();
+        auto result=next->start(opts["duel"].get<std::string>(),opts.value("invite",""),settings,transport_);
+        if(result.value("ok",false)){
+            std::atomic_store(&practice_,std::shared_ptr<gk::Host>{});
+            std::atomic_store(&duel_,next);
+        }
+        return result.dump();
+    }
+    std::atomic_store(&duel_,std::shared_ptr<Duel>{});
+    if(opts.contains("setup")){
+        auto local=practiceConfig_;
+        local.defaultParams=params();
+        if(!opts.contains("practice") || opts["practice"]!=true || (opts.contains("scored") && opts["scored"]!=false) ||
+           !applySetup(local.defaultParams,opts["setup"]))
+            return R"({"ok":false,"error":"Invalid practice settings"})";
+        local.envPrefix="COO_LOCAL_PRACTICE";
+        auto next=std::make_shared<gk::Host>(std::move(local));
+        attachLevel(next.get());
+        auto result=next->newGame(R"({"practice":true})");
+        std::atomic_store(&practice_,next);
+        return result;
+    }
+    std::atomic_store(&practice_,std::shared_ptr<gk::Host>{});
+    return gk::Host::newGame(options);
+}
+
+std::string MatchHost::call(const std::string& method,const std::vector<std::string>& args) {
+    if(method=="newGame") return newGame(args.empty()?"{}":args[0]);
+    auto duel=std::atomic_load(&duel_);
+    if(duel && !args.empty() && args[0]==duel->id){
+        if(method=="level"){
+            auto out=levelData(duel->game());out["ok"]=true;return out.dump();
+        }
+        if(method=="frame"){
+            auto raw=json::parse(args.size()>1?args[1]:"{}",nullptr,false);
+            return duel->frame(std::max(0,practiceConfig_.input(raw)),practiceConfig_).dump();
+        }
+        if(method=="abandon"){
+            duel->leave();
+            std::atomic_store(&duel_,std::shared_ptr<Duel>{});
+            return R"({"ok":true})";
+        }
+    }
+    auto local=std::atomic_load(&practice_);
+    if(local && (method=="frame" || method=="level" || method=="abandon" || method=="record" || method=="checkRecord"))
+        return local->call(method,args);
+    return gk::Host::call(method,args);
+}
+
+std::unique_ptr<MatchHost> makeHost(
+    std::function<std::string()> dataDir,
+    std::function<std::unique_ptr<gk::ScoreTransport>()> transport,
+    std::function<std::unique_ptr<gk::Claimer>()> claimer) {
+
+    gk::HostConfig c;
+    c.claimer = std::move(claimer);
+    c.dataDir = std::move(dataDir);
+    c.scoreTransport = std::move(transport);
+    c.spec = spec();
+    c.envPrefix = "COO_D_ETAT";
+    c.defaultParams = Params().toJson();
+
+    c.input = [](const json& in) {
+        if (!in.is_object() || in.empty()) return -1;
+        auto on = [&](const char* k) { return in.contains(k) && in[k].is_boolean() && in[k].get<bool>(); };
+        if(in.contains("slot") && in["slot"].is_number_integer()){
+            auto slot=in["slot"].get<int64_t>();
+            if(slot>=0 && slot<static_cast<int>(Weapon::Count)) return kDropBase+2*kW+int(slot);
+        }
+        if (in.contains("dropX") && in["dropX"].is_number_integer()) {
+            auto x=in["dropX"].get<int64_t>();
+            if (x>=0 && x<kW) return dropInput(int(x),on("reverse"));
+        }
+        return (on("left") ? kInLeft : 0) | (on("right") ? kInRight : 0)
+             | (on("aimUp") ? kInAimUp : 0) | (on("aimDown") ? kInAimDown : 0)
+             | (on("jump") ? kInJump : 0) | (on("fire") ? kInFire : 0)
+             | (on("nextWep") ? kInNextWep : 0) | (on("action") ? kInAction : 0);
+    };
+
+    c.picture = [](const gk::Game& gg, json& out) {
+        const auto& g = static_cast<const CooDEtatGame&>(gg);
+        json pgs = json::array();
+        int p0Alive = 0, p1Alive = 0, p0Hp = 0, p1Hp = 0;
+        for (const auto& p : g.pigeons()) {
+            const int x=p.x/kFp, y=p.y/kFp;
+            auto surface=[&](int col){
+                for(int dy=-6;dy<=7;++dy)
+                    if(g.solid(col,y+dy) && !g.solid(col,y+dy-1)) return dy;
+                return 8;
+            };
+            int slope=p.grounded ? surface(x+4)-surface(x-4) : 0;
+            pgs.push_back({
+                {"x", p.x / kFp}, {"y", p.y / kFp}, {"hp", p.hp}, {"team", p.team},
+                {"facing", p.facing}, {"aim", p.aimDeg}, {"alive", p.alive},
+                {"sheltered",g.params().weather==2 && g.sheltered(p)},{"grounded", p.grounded}, {"knocked", p.knocked}, {"spinDeg", p.spinDeg}, {"flaps", p.flapsLeft}, {"inRocket", p.inRocket},
+                {"slope",slope},{"burst",p.burst},{"submerged",p.submerged}, {"landedAt",p.landedAt}, {"landingAngle",p.landingAngle},
+                {"anim", static_cast<int>(p.anim)}, {"animTick", p.animTicks}
+            });
+            if (p.alive) {
+                if (p.team == 0) { ++p0Alive; p0Hp += p.hp; } else { ++p1Alive; p1Hp += p.hp; }
+            }
+        }
+        out["pigeons"] = pgs;
+
+        json prjs = json::array();
+        for (const auto& pr : g.projectiles()) {
+            if (!pr.active) continue;
+            prjs.push_back({
+                {"x", pr.x / kFp}, {"y", pr.y / kFp}, {"vx", pr.vx}, {"vy", pr.vy},
+                {"wep", static_cast<int>(pr.weapon)}, {"team", pr.team},
+                {"fuse", (pr.fuse + kTickHz - 1) / kTickHz}, {"bomblet", pr.isBomblet},
+                {"age", pr.age}
+            });
+        }
+        out["projectiles"] = prjs;
+
+        json mns = json::array();
+        for (const auto& m : g.mines()) {
+            if (!m.active) continue;
+            mns.push_back({{"x", m.x / kFp}, {"y", m.y / kFp}, {"armed", m.armTicks <= 0},
+                           {"triggered", m.triggered}, {"fuse", m.fuse}});
+        }
+        out["mines"] = mns;
+        const auto& box=g.supply();
+        if(box.collectedAt>=0 && g.tick()-box.collectedAt<50)
+            out["pickup"]={{"reward",box.reward},{"bird",box.recipient},{"age",g.tick()-box.collectedAt}};
+        if(box.active) out["crate"]={{"x",box.x},{"y",box.y},{"landed",box.landed}};
+
+        json ads = json::array();
+        for (const auto& ad : g.airdrops()) {
+            if (!ad.active) continue;
+            ads.push_back({{"x", ad.x / kFp}, {"y", ad.y / kFp}, {"dir", ad.vx > 0 ? 1 : -1}});
+        }
+        out["airdrops"] = ads;
+
+        json bs = json::array();
+        for (const auto& b : g.blasts()) {
+            bs.push_back({b.x, b.y, b.r, b.ttl, b.maxTtl, static_cast<int>(b.kind),b.white});
+        }
+        out["blasts"] = bs;
+
+        json cs = json::array();
+        for (const auto& cr : g.craters()) cs.push_back({cr.x, cr.y, cr.r,cr.white});
+        out["craters"] = cs;
+
+        int t = g.activeTeam();
+        out["stats"] = {
+            {"chunks", g.chunks()}, {"queued", static_cast<int64_t>(g.queue().size())},
+            {"goal", g.params().goalChunks}, {"phase", static_cast<int>(g.phase())},
+            {"env", static_cast<int>(g.env())},
+            {"weather",g.params().weather},{"strikeX",g.strikeX()},{"strikeY",g.strikeY()},
+            {"waterY",g.waterY()},{"edge",g.edge()},{"suddenTick",kSuddenTick},
+            {"activeTeam", t}, {"activePigeon", g.activePigeonIdx()},
+            {"wind", g.wind()}, {"turnSec", (g.turnTicks() + kTickHz - 1) / kTickHz},
+            {"aimHeight",kAimHeight},{"hookX",g.hookX()}, {"hookY",g.hookY()}, {"pecking",g.pecking()},
+            {"charge", g.charge()}, {"charging", g.charging()},
+            {"weapon", static_cast<int>(g.activeWeapon())},
+            {"fuseSec", g.grenadeFuseSec()},
+            {"clusterAmmo", g.weaponAmmo(t, Weapon::Cluster)},
+            {"fowlitzerAmmo",g.weaponAmmo(t,Weapon::Fowlitzer)},{"planted",g.planted()},
+            {"secondShot",g.secondShot()},{"peckLeft",g.peckLeft()},
+            {"mineAmmo", g.weaponAmmo(t, Weapon::Mine)},
+            {"airdropAmmo", g.weaponAmmo(t, Weapon::Airdrop)},
+            {"shotgunShots",g.shotgunShots()}, {"kamikazeAmmo", g.weaponAmmo(t, Weapon::Kamikaze)},
+            {"shotsLeft", g.shotsLeft()}, {"turns", g.turnsPlayed()},
+            {"p0Alive", p0Alive}, {"p1Alive", p1Alive}, {"p0Hp", p0Hp}, {"p1Hp", p1Hp}
+        };
+    };
+
+    auto host = std::make_unique<MatchHost>(c);
+    attachLevel(host.get());
+    return host;
+}
+
+static void attachLevel(gk::Host* h) {
+    h->on("level", [h](const std::vector<std::string>& a) {
+        return h->withGame(a.empty() ? "" : a[0], [](const gk::Game& gg) {
+            const auto& g = static_cast<const CooDEtatGame&>(gg);
+            return levelData(g);
+        });
+    });
+}
+
+} // namespace coo_d_etat

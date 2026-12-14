@@ -1,0 +1,250 @@
+#pragma once
+#include "coo_d_etat.h"
+#include "board.h"
+#include <sodium.h>
+#include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <thread>
+
+namespace coo_d_etat {
+
+// Unranked matches never enter the claim or score pipeline. The player whose
+// turn it is publishes a cumulative list of inputs. A lost update is repaired
+// by the next one. The other side advances only by replaying those inputs.
+class Duel {
+    using Json=nlohmann::json;
+    using Bytes=std::vector<unsigned char>;
+    using Clock=std::chrono::steady_clock;
+    // Reserved control packet, outside the valid turn range.
+    static constexpr int leaveTurn=27001;
+    struct Packet {
+        int turn=0;
+        std::vector<int> keys;
+        uint32_t hash=0;
+    };
+    struct Mail {
+        std::mutex mu;
+        std::condition_variable wake;
+        bool stopping=false, connected=false, changed=true, leaving=false, peerLeft=false;
+        Clock::time_point heard{}, expiry=Clock::now()+std::chrono::minutes(2);
+        Packet tx,rx;
+        uint64_t sent=0, received=0, acknowledged=0;
+        Clock::time_point confirmedAt{};
+        std::string status="Connecting to Logos Delivery";
+        std::array<unsigned char,32> key{};
+        int side=0;
+        std::string topic;
+
+        Bytes encode(const Packet& p,uint64_t seq,uint64_t ack) const {
+            auto body=Json::to_cbor(Json::array({side,p.turn,p.hash,p.keys,seq,ack}));
+            Bytes wire(crypto_secretbox_NONCEBYTES+crypto_secretbox_MACBYTES+body.size());
+            randombytes_buf(wire.data(),crypto_secretbox_NONCEBYTES);
+            crypto_secretbox_easy(wire.data()+crypto_secretbox_NONCEBYTES,body.data(),body.size(),wire.data(),key.data());
+            return wire;
+        }
+        void receive(const Bytes& wire){
+            constexpr size_t prefix=crypto_secretbox_NONCEBYTES+crypto_secretbox_MACBYTES;
+            if(wire.size()<=prefix || wire.size()>16384)return;
+            Bytes body(wire.size()-prefix);
+            if(crypto_secretbox_open_easy(body.data(),wire.data()+crypto_secretbox_NONCEBYTES,
+                    wire.size()-crypto_secretbox_NONCEBYTES,wire.data(),key.data()))return;
+            auto j=Json::from_cbor(body,true,false);
+            if(!j.is_array() || j.size()!=6 || !j[4].is_number_unsigned() || !j[5].is_number_unsigned() || j[0]!=1-side || !j[1].is_number_unsigned() ||
+               j[1]>leaveTurn || !j[2].is_number_unsigned() || !j[3].is_array() || j[3].size()>4096)return;
+            Packet incoming;
+            incoming.turn=j[1].get<int>();
+            incoming.hash=j[2].get<uint32_t>();
+            for(const auto& k:j[3]){
+                if(!k.is_number_unsigned() || k>=kDropBase+2*kW+int(Weapon::Count))return;
+                incoming.keys.push_back(k.get<int>());
+            }
+            std::lock_guard<std::mutex> l(mu);
+            if(incoming.turn==leaveTurn){
+                if(connected && incoming.keys.empty() && !incoming.hash)peerLeft=true;
+                return;
+            }
+            if(peerLeft || incoming.turn<rx.turn || incoming.turn>tx.turn+1)return;
+            if(incoming.turn==rx.turn && incoming.keys.size()<rx.keys.size())return;
+            if(incoming.turn==rx.turn && !std::equal(rx.keys.begin(),rx.keys.end(),incoming.keys.begin()))return;
+            auto seq=j[4].get<uint64_t>(), ack=j[5].get<uint64_t>();
+            if(seq<=received || ack>sent)return;
+            if(!connected || (!acknowledged && ack)){
+                changed=true;
+                wake.notify_one();
+            }
+            received=seq;
+            if(ack>acknowledged){
+                acknowledged=ack;
+                confirmedAt=Clock::now();
+            }
+            rx=std::move(incoming);
+            heard=Clock::now();
+            connected=true;
+        }
+    };
+    std::shared_ptr<Mail> mail=std::make_shared<Mail>();
+    std::thread worker;
+    std::mutex gameMutex;
+    std::unique_ptr<CooDEtatGame> match;
+    int side=0;
+    bool shared=false;
+    size_t consumed=0;
+    std::string fault;
+
+    static void run(std::shared_ptr<Mail> m,std::unique_ptr<gk::ScoreTransport> link){
+        std::weak_ptr<Mail> weak=m;
+        bool up=false;
+        auto retry=Clock::time_point{};
+        while(true){
+            std::string status;
+            if(!up)up=link->up(m->topic,[weak](const std::string&,Bytes b){
+                if(auto ptr=weak.lock())ptr->receive(b);
+            },status);
+            Packet packet;
+            uint64_t seq,ack;
+            bool repair=false;
+            {
+                std::lock_guard<std::mutex> l(m->mu);
+                if(m->peerLeft || Clock::now()>=m->expiry || (m->stopping && !m->leaving))return;
+                packet=m->leaving ? Packet{leaveTurn,{},0} : m->tx;
+                seq=up?++m->sent:0;
+                ack=m->received;
+                // Stagger repairs so both nodes don't restart together.
+                auto now=Clock::now();
+                if(up && !m->leaving){
+                    if(!retry.time_since_epoch().count() || (!m->side && !ack) ||
+                       (m->acknowledged && now-m->confirmedAt<std::chrono::seconds(10)))
+                        retry=now+std::chrono::seconds(m->side?12:23);
+                    if(now>=retry){
+                        repair=true;
+                        retry=now+std::chrono::seconds(35);
+                    }
+                }
+                m->changed=false;
+            }
+            if(repair){
+                link->reconnect();
+                up=false;
+                status="Reconnecting to Logos Delivery…";
+            }else if(up){
+                std::string why;
+                if(!link->send(m->topic,m->encode(packet,seq,ack),why)){
+                    status="Delivery unavailable. Retrying…";
+                }else if(ack)status="Checking the return connection…";
+                else status=m->side?"Waiting for a reply from the host…":"Waiting for a player to join…";
+            }
+            if(packet.turn==leaveTurn)return;
+            std::unique_lock<std::mutex> l(m->mu);
+            m->status=status;
+            m->wake.wait_for(l,std::chrono::milliseconds(1500),[&]{return m->stopping || m->changed;});
+            if((m->stopping && !m->leaving) || m->peerLeft || Clock::now()>=m->expiry)return;
+        }
+    }
+    bool done() const {return match->over() || match->phase()==Phase::VictoryDigest;}
+    void advance(int input){
+        auto error=match->step(input,{});
+        if(!error.empty())fault=error;
+    }
+public:
+    std::string id,invite,seed;
+    ~Duel(){
+        if(!worker.joinable())return;
+        {std::lock_guard<std::mutex> l(mail->mu);mail->stopping=true;}
+        mail->wake.notify_all();
+        worker.join();
+    }
+    void leave(){
+        if(shared)return;
+        std::lock_guard<std::mutex> guard(gameMutex);
+        std::lock_guard<std::mutex> l(mail->mu);
+        if(!done() && mail->connected && !mail->peerLeft){
+            mail->leaving=true;
+            mail->changed=true;
+            mail->wake.notify_one();
+        }
+    }
+    const CooDEtatGame& game() const {return *match;}
+    Json start(const std::string& mode,const std::string& code,Params params,
+               const std::function<std::unique_ptr<gk::ScoreTransport>()>& transport){
+        shared=mode=="local";
+        side=mode=="join"?1:0;
+        std::array<unsigned char,21> data{};
+        data[0]=spec().rulesVersion ^ 0x80; // Two-way acknowledgement protocol
+        data[1]=params.playerPigeons;data[2]=params.turnSeconds;data[3]=params.env+1;
+        data[4]=params.weather*4+params.wind+2*params.crates;
+        randombytes_buf(data.data()+5,16);
+        if(side){
+            if(code.size()!=2*data.size() || sodium_hex2bin(data.data(),data.size(),code.c_str(),code.size(),nullptr,nullptr,nullptr) ||
+               data[0]!=(spec().rulesVersion ^ 0x80) || !data[1] || data[1]>6 || data[2]<10 || data[2]>60 || data[3]>3 || data[4]>=8)
+                return {{"ok",false},{"error","Check the invite and game version."}};
+        }
+        params.pvp=true;
+        params.playerPigeons=params.enemyPigeons=data[1];
+        params.turnSeconds=data[2];params.env=int(data[3])-1;
+        params.weather=data[4]/4;params.wind=data[4]&1;params.crates=data[4]&2;
+        invite=gk::toHex(data.data(),data.size());
+        crypto_generichash(mail->key.data(),32,data.data(),data.size(),nullptr,0);
+        unsigned char digest[32];
+        crypto_generichash(digest,32,mail->key.data(),32,nullptr,0);
+        seed=gk::toHex(digest,32);
+        id="duel-"+seed.substr(0,24);
+        match=std::make_unique<CooDEtatGame>(seed,params);
+        if(!shared){
+            auto link=transport?transport():nullptr;
+            if(!link)return {{"ok",false},{"error","Logos Delivery unavailable"}};
+            mail->side=side;
+            mail->topic="/gk-coo-d-etat/1/"+id+"/proto";
+            worker=std::thread(run,mail,std::move(link));
+        }
+        return {{"ok",true},{"gameId",id},{"params",params.toJson()},{"duel",mode},{"side",side},
+                {"nameSeed",seed.substr(0,7)},{"claimable",false},{"invite",mode=="host"?invite:""}};
+    }
+    Json frame(int input,const gk::HostConfig& cfg){
+        std::lock_guard<std::mutex> lock(gameMutex);
+        auto& g=*match;
+        std::string waiting;
+        if(!done() && fault.empty()){
+            if(shared)advance(input);
+            else{
+                std::lock_guard<std::mutex> l(mail->mu);
+                mail->expiry=Clock::now()+std::chrono::minutes(2);
+                if(mail->peerLeft)fault="The other player left the match. Return to the menu to start another.";
+                else if(!mail->acknowledged)waiting=mail->status.empty()?"Connecting to Logos Delivery…":mail->status;
+                else if(Clock::now()-mail->confirmedAt>std::chrono::seconds(60))
+                    fault="Connection lost. Return to the menu to start another match.";
+                else if(Clock::now()-mail->confirmedAt>std::chrono::seconds(14))waiting="Connection interrupted. Waiting for player…";
+                else if(g.activeTeam()==side){
+                    auto& packet=mail->tx;
+                    if(packet.turn!=g.turnsPlayed()){
+                        packet={g.turnsPlayed(),{},0};
+                        mail->changed=true;
+                    }
+                    advance(input);
+                    packet.keys.push_back(input);
+                    packet.hash=g.stateHash32();
+                    if(done() || packet.turn!=g.turnsPlayed())mail->changed=true;
+                    if(mail->changed)mail->wake.notify_one();
+                }else{
+                    auto& packet=mail->rx;
+                    if(packet.turn==g.turnsPlayed()){
+                        for(int n=0;n<3 && consumed<packet.keys.size() && !done() && g.activeTeam()!=side;++n)
+                            advance(packet.keys[consumed++]);
+                        if(consumed==packet.keys.size() && packet.hash!=g.stateHash32())
+                            fault="Replay mismatch. Leave and start a new match.";
+                        if(g.activeTeam()==side)consumed=0;
+                    }
+                }
+                if(done() || !fault.empty())mail->expiry=Clock::now()+std::chrono::seconds(10);
+            }
+        }
+        const bool firstWon=g.won() || g.phase()==Phase::VictoryDigest;
+        const bool secondWon=g.why()=="defeated";
+        Json out={{"ok",true},{"tick",g.tick()},{"seconds",g.tick()/kTickHz},{"over",done()},
+                  {"won",shared?(firstWon||secondWon):(side?secondWon:firstWon)},{"winner",firstWon?0:secondWon?1:-1},
+                  {"why",g.why()},{"closed",!fault.empty()},{"waiting",fault.empty()?waiting:fault},{"check",{{"state","done"}}}};
+        cfg.picture(g,out);
+        return out;
+    }
+};
+}

@@ -1,0 +1,8 @@
+.DS_Store
+*.bak
+.build/
+/result
+/result-*
+verifier/out/
+__pycache__/
+*.lgx

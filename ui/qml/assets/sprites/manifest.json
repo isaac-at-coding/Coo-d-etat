@@ -1,0 +1,323 @@
+{
+  "canvas": [
+    256,
+    256
+  ],
+  "groundAnchor": [
+    128,
+    244
+  ],
+  "teams": {
+    "light": {
+      "walk": {
+        "loop": true,
+        "ms": 50,
+        "files": [
+          "light_walk_01.png",
+          "light_walk_02.png",
+          "light_walk_03.png",
+          "light_walk_04.png",
+          "light_walk_05.png",
+          "light_walk_06.png",
+          "light_walk_07.png",
+          "light_walk_08.png",
+          "light_walk_09.png",
+          "light_walk_10.png",
+          "light_walk_11.png",
+          "light_walk_12.png"
+        ]
+      },
+      "flap": {
+        "loop": true,
+        "ms": 50,
+        "files": [
+          "light_flap_01.png",
+          "light_flap_02.png",
+          "light_flap_03.png",
+          "light_flap_04.png",
+          "light_flap_05.png",
+          "light_flap_06.png",
+          "light_flap_07.png",
+          "light_flap_08.png"
+        ]
+      },
+      "fowlitzer": {
+        "loop": false,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          200,
+          50,
+          100,
+          100,
+          100,
+          250
+        ],
+        "files": [
+          "light_fowlitzer_01.png",
+          "light_fowlitzer_02.png",
+          "light_fowlitzer_03.png",
+          "light_fowlitzer_04.png",
+          "light_fowlitzer_05.png",
+          "light_fowlitzer_06.png",
+          "light_fowlitzer_07.png",
+          "light_fowlitzer_08.png",
+          "light_fowlitzer_09.png",
+          "light_fowlitzer_10.png"
+        ]
+      },
+      "poses": {
+        "loop": false,
+        "ms": null,
+        "files": [
+          "light_idle.png",
+          "light_fowlitzer_ready.png",
+          "light_grenade_hold.png",
+          "light_grenade_raise.png"
+        ]
+      },
+      "grenade_throw": {
+        "loop": false,
+        "ms": [
+          120,
+          90,
+          90,
+          70,
+          50,
+          80,
+          100,
+          140
+        ],
+        "files": [
+          "light_grenade_throw_01.png",
+          "light_grenade_throw_02.png",
+          "light_grenade_throw_03.png",
+          "light_grenade_throw_04.png",
+          "light_grenade_throw_05.png",
+          "light_grenade_throw_06.png",
+          "light_grenade_throw_07.png",
+          "light_grenade_throw_08.png"
+        ]
+      },
+      "shotgun": {
+        "loop": false,
+        "ms": [
+          120,
+          100,
+          140,
+          60,
+          90,
+          100,
+          100,
+          150
+        ],
+        "files": [
+          "light_shotgun_01.png",
+          "light_shotgun_02.png",
+          "light_shotgun_03.png",
+          "light_shotgun_04.png",
+          "light_shotgun_05.png",
+          "light_shotgun_06.png",
+          "light_shotgun_07.png",
+          "light_shotgun_08.png"
+        ]
+      },
+      "rocket_mount": {
+        "loop": false,
+        "ms": [
+          160,
+          140,
+          220,
+          150
+        ],
+        "files": [
+          "light_rocket_mount_01.png",
+          "light_rocket_mount_02.png",
+          "light_rocket_mount_03.png",
+          "light_rocket_mount_04.png"
+        ]
+      },
+      "rocket_flight": {
+        "loop": true,
+        "ms": 90,
+        "files": [
+          "light_rocket_flight_01.png",
+          "light_rocket_flight_02.png",
+          "light_rocket_flight_03.png",
+          "light_rocket_flight_04.png"
+        ]
+      }
+    },
+    "beret": {
+      "walk": {
+        "loop": true,
+        "ms": 50,
+        "files": [
+          "beret_walk_01.png",
+          "beret_walk_02.png",
+          "beret_walk_03.png",
+          "beret_walk_04.png",
+          "beret_walk_05.png",
+          "beret_walk_06.png",
+          "beret_walk_07.png",
+          "beret_walk_08.png",
+          "beret_walk_09.png",
+          "beret_walk_10.png",
+          "beret_walk_11.png",
+          "beret_walk_12.png"
+        ]
+      },
+      "flap": {
+        "loop": true,
+        "ms": 50,
+        "files": [
+          "beret_flap_01.png",
+          "beret_flap_02.png",
+          "beret_flap_03.png",
+          "beret_flap_04.png",
+          "beret_flap_05.png",
+          "beret_flap_06.png",
+          "beret_flap_07.png",
+          "beret_flap_08.png"
+        ]
+      },
+      "fowlitzer": {
+        "loop": false,
+        "ms": [
+          100,
+          100,
+          100,
+          100,
+          200,
+          50,
+          100,
+          100,
+          100,
+          250
+        ],
+        "files": [
+          "beret_fowlitzer_01.png",
+          "beret_fowlitzer_02.png",
+          "beret_fowlitzer_03.png",
+          "beret_fowlitzer_04.png",
+          "beret_fowlitzer_05.png",
+          "beret_fowlitzer_06.png",
+          "beret_fowlitzer_07.png",
+          "beret_fowlitzer_08.png",
+          "beret_fowlitzer_09.png",
+          "beret_fowlitzer_10.png"
+        ]
+      },
+      "poses": {
+        "loop": false,
+        "ms": null,
+        "files": [
+          "beret_idle.png",
+          "beret_fowlitzer_ready.png",
+          "beret_grenade_hold.png",
+          "beret_grenade_raise.png"
+        ]
+      },
+      "grenade_throw": {
+        "loop": false,
+        "ms": [
+          120,
+          90,
+          90,
+          70,
+          50,
+          80,
+          100,
+          140
+        ],
+        "files": [
+          "beret_grenade_throw_01.png",
+          "beret_grenade_throw_02.png",
+          "beret_grenade_throw_03.png",
+          "beret_grenade_throw_04.png",
+          "beret_grenade_throw_05.png",
+          "beret_grenade_throw_06.png",
+          "beret_grenade_throw_07.png",
+          "beret_grenade_throw_08.png"
+        ]
+      },
+      "shotgun": {
+        "loop": false,
+        "ms": [
+          120,
+          100,
+          140,
+          60,
+          90,
+          100,
+          100,
+          150
+        ],
+        "files": [
+          "beret_shotgun_01.png",
+          "beret_shotgun_02.png",
+          "beret_shotgun_03.png",
+          "beret_shotgun_04.png",
+          "beret_shotgun_05.png",
+          "beret_shotgun_06.png",
+          "beret_shotgun_07.png",
+          "beret_shotgun_08.png"
+        ]
+      },
+      "rocket_mount": {
+        "loop": false,
+        "ms": [
+          160,
+          140,
+          220,
+          150
+        ],
+        "files": [
+          "beret_rocket_mount_01.png",
+          "beret_rocket_mount_02.png",
+          "beret_rocket_mount_03.png",
+          "beret_rocket_mount_04.png"
+        ]
+      },
+      "rocket_flight": {
+        "loop": true,
+        "ms": 90,
+        "files": [
+          "beret_rocket_flight_01.png",
+          "beret_rocket_flight_02.png",
+          "beret_rocket_flight_03.png",
+          "beret_rocket_flight_04.png"
+        ]
+      }
+    }
+  },
+  "shared": {
+    "care_drift": {
+      "loop": true,
+      "ms": 160,
+      "files": [
+        "shared_care_drift_01.png",
+        "shared_care_drift_02.png",
+        "shared_care_drift_03.png",
+        "shared_care_drift_04.png"
+      ]
+    },
+    "care_land": {
+      "loop": false,
+      "ms": [
+        100,
+        120,
+        150,
+        300
+      ],
+      "files": [
+        "shared_care_land_01.png",
+        "shared_care_land_02.png",
+        "shared_care_land_03.png",
+        "shared_care_land_04.png"
+      ]
+    }
+  }
+}
