@@ -186,6 +186,7 @@ CooShell {
     function clip(name,loops){
         if(!audioAvailable) return
         if(typeof logos!=="undefined" && typeof logos.clip==="function") {logos.clip(name,loops); return}
+        if(engineAudio) { engineClip(name,loops); return }
         try {
             if(!effects[name]){
                 if(loops===-2) return
@@ -201,6 +202,16 @@ CooShell {
                 effect.play()
             }
         } catch(err) { audioAvailable=false; console.warn("Audio unavailable",err) }
+    }
+    // Basecamp gives views no sound player, so the engine plays the clips.
+    property bool engineAudio:typeof logos!=="undefined" && logos!==null && typeof logos.callModuleAsync==="function"
+    readonly property string soundFolder:decodeURIComponent(String(Qt.resolvedUrl("assets/sfx")).replace(/^file:\/\//,""))
+    function engineClip(name,loops){
+        call("sound",[JSON.stringify({folder:soundFolder,name:name,loops:loops})],function(raw){
+            if(parse(raw)?.ok || loops===-2 || !engineAudio) return
+            engineAudio=false
+            clip(name,loops)
+        })
     }
     function channel(key,name,repeat){
         const old=playing[key]

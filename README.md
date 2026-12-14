@@ -16,7 +16,7 @@ Basecamp warns that the packages are unsigned and asks you to confirm each insta
 
 The beta targets Apple Silicon Macs and uses unsigned LGX test packages. Live RLN claims are unverified.
 
-Sound does not play inside Basecamp yet.
+Music and sound effects play on macOS. Use the ♫ and SFX buttons at the top right to turn them off.
 
 ## Controls
 

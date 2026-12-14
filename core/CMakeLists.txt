@@ -65,3 +65,12 @@ target_link_libraries(${MODULE_NAME}_module_plugin PRIVATE CURL::libcurl)
 
 # The beta is single player: host, join and pass & play are refused by the core.
 target_compile_definitions(${MODULE_NAME}_module_plugin PRIVATE COO_SOLO)
+
+# Views can't play sound in Basecamp, so the core does (macOS only so far).
+if(APPLE)
+    enable_language(OBJCXX)
+    target_sources(${MODULE_NAME}_module_plugin PRIVATE src/sound.mm)
+    target_link_libraries(${MODULE_NAME}_module_plugin PRIVATE "-framework AVFoundation" "-framework Foundation")
+else()
+    target_sources(${MODULE_NAME}_module_plugin PRIVATE src/sound_none.cpp)
+endif()

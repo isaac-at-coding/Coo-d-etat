@@ -81,6 +81,11 @@ public:
     // Where this game's claim stands. -> {"ok", "available", "state", "message"?, "membership"?}
     std::string claimStatus(const std::string& gameId);
 
+    // Play one of the game's clips, for views without a sound player of their own. requestJson:
+    // {"folder": the view's sfx folder, "name", "loops": 0 once | -1 until stopped | -2 stop}.
+    // -> {"ok"}: false for an unknown clip or a system without a player. Silent when frames stop.
+    std::string sound(const std::string& requestJson);
+
 private:
     CooDEtatCorePrivate* d;
 };
