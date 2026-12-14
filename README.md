@@ -4,11 +4,23 @@ A turn-based artillery game for Logos Basecamp. Lead a flock of pigeons against 
 
 ## Play the beta
 
+1. In Basecamp, open **Package Manager** and choose **Manage Repositories**.
+2. Add this link as a new repository:
+
+   ```
+   https://raw.githubusercontent.com/isaac-at-coding/Coo-d-etat/main/logos-repo.json
+   ```
+
+3. Go back to the package list, choose **Reload**, and install **Coo d’État**. It needs **Coo d’État Core** and **Delivery Module** (0.3.3 or newer, from the Logos Official list). Install those too if Basecamp does not add them for you. The first install can be about 450 MB, nearly all of it Logos modules.
+4. Open **Coo d’État** from the sidebar and choose **Practice**.
+
+### Or install from files
+
 1. Download both LGX packages from [Releases](../../releases).
-2. In Basecamp, open **Package Manager** and install **Delivery Module** (0.3.3 or newer) from the Logos Official list, if you do not have it already. Basecamp does not add it for you.
-3. Choose **Install Local Package** and install `coo_d_etat_core.lgx`.
-4. Choose **Install Local Package** again and install `coo_d_etat.lgx`.
-5. Open **Coo d’État** from the sidebar and choose **Practice**.
+2. Install **Delivery Module** from the Logos Official list, if you do not have it already.
+3. Choose **Install Local Package** and install `coo_d_etat_core.lgx`, then `coo_d_etat.lgx`.
+
+### Good to know
 
 If the game's icon shows a red ✕, Delivery Module is missing. Install it, then restart Basecamp.
 
@@ -45,3 +57,6 @@ nix build "git+file://$PWD?dir=ui#lgx-portable" -o result-ui
 | `ui/` | The Basecamp view and artwork |
 | `verifier/` | Replay verifier and recorded games |
 | `tools/` | Audio and packaging scripts |
+| `catalog/` | The download list Basecamp reads through `logos-repo.json` |
+
+After publishing a new release, put its packages in `dist/` and run `python3 tools/make_catalog.py <tag> <release time>`, then push.

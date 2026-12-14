@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "name": "coo-d-etat",
+  "displayName": "Coo d’État",
+  "description": "Turn-based pigeon artillery for Logos Basecamp.",
+  "homepage": "https://github.com/isaac-at-coding/Coo-d-etat",
+  "indexUrl": "https://raw.githubusercontent.com/isaac-at-coding/Coo-d-etat/main/catalog/index.json",
+  "trustedSigners": []
+}

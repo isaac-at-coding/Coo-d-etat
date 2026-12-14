@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 2,
+  "repositoryName": "coo-d-etat",
+  "generatedAt": "2026-12-14T17:55:14Z",
+  "packages": [
+    {
+      "name": "coo_d_etat_core",
+      "versions": [
+        {
+          "releasedAt": "2026-12-14T15:56:42Z",
+          "publisherRef": "v0.6.0-beta",
+          "url": "https://github.com/isaac-at-coding/Coo-d-etat/releases/download/v0.6.0-beta/coo_d_etat_core.lgx",
+          "size": 6663794,
+          "sha256": "9163b45a02935c629f985285f5023b14922817a2c0a2947e1e26768e1272d254",
+          "rootHash": "7720dd65024210d94fe1f0d3b368be77d67b3a3960b75dcd019a5952d384c43e",
+          "manifest": {
+            "author": "",
+            "category": "games",
+            "dependencies": [
+              {
+                "name": "delivery_module",
+                "version": ">=0.3.3"
+              }
+            ],
+            "description": "Single-player GameKit rules and replay verification for Coo d’État.",
+            "display_name": "Coo d’État Core",
+            "hashes": {
+              "assets": "b511ff978d20b715b119d2781a1cb909bd542609fce8b72e3f6ba225854321c8",
+              "root": "7720dd65024210d94fe1f0d3b368be77d67b3a3960b75dcd019a5952d384c43e",
+              "variants": "e9748bac41a908e308dd358b737496b43ba191d1f4c7de435706b0eb1eb4448f",
+              "variants/darwin-arm64": "fbbbf9e6f70f0faab225f4464ae092c880fa39e94b16e1b4da3a65e1b69ada94"
+            },
+            "icon": "assets/icon.png",
+            "main": {
+              "darwin-arm64": "coo_d_etat_core_plugin.dylib"
+            },
+            "manifestVersion": "0.6.0",
+            "name": "coo_d_etat_core",
+            "optional_dependencies": [
+              "rln_module"
+            ],
+            "type": "core",
+            "version": "0.6.0"
+          },
+          "icon": {
+            "path": "b08db14824cdf6bee99f41ef8d834fa143b8a9a82ce7dfc50c8858011119bad2.png",
+            "sha256": "b08db14824cdf6bee99f41ef8d834fa143b8a9a82ce7dfc50c8858011119bad2",
+            "size": 98656
+          },
+          "urls": [
+            "https://github.com/isaac-at-coding/Coo-d-etat/releases/download/v0.6.0-beta/coo_d_etat_core.lgx"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "coo_d_etat",
+      "versions": [
+        {
+          "releasedAt": "2026-12-14T15:56:42Z",
+          "publisherRef": "v0.6.0-beta",
+          "url": "https://github.com/isaac-at-coding/Coo-d-etat/releases/download/v0.6.0-beta/coo_d_etat.lgx",
+          "size": 12139379,
+          "sha256": "2879e2494a739e956e091b2a0e610a5d18ec3c6ad37b9f536802bb7c3adb26ee",
+          "rootHash": "cd9120d97429bd081969f11f3300be5b45a04d1de352bd06b6b9a9279764a4ad",
+          "manifest": {
+            "author": "",
+            "category": "games",
+            "dependencies": [
+              "coo_d_etat_core"
+            ],
+            "description": "Single-player pigeon battles against the computer.",
+            "display_name": "Coo d’État",
+            "hashes": {
+              "assets": "b01bcc54d07ee53a9c9a52394149812f58d1d375bfc49b3b543fcc140cc25fce",
+              "root": "cd9120d97429bd081969f11f3300be5b45a04d1de352bd06b6b9a9279764a4ad",
+              "variants": "f526e078927536b8eb10e7a802ec60da9bff88e6f6c6bad36fba75593401f4d3",
+              "variants/darwin-arm64": "7cd106d3efc0fd56a993c872bab3f8842f4db0bc0430382011262004848d7223"
+            },
+            "icon": "assets/icon.png",
+            "main": {},
+            "manifestVersion": "0.6.0",
+            "name": "coo_d_etat",
+            "type": "ui_qml",
+            "version": "0.6.0",
+            "view": "qml/Main.qml"
+          },
+          "icon": {
+            "path": "b08db14824cdf6bee99f41ef8d834fa143b8a9a82ce7dfc50c8858011119bad2.png",
+            "sha256": "b08db14824cdf6bee99f41ef8d834fa143b8a9a82ce7dfc50c8858011119bad2",
+            "size": 98656
+          },
+          "urls": [
+            "https://github.com/isaac-at-coding/Coo-d-etat/releases/download/v0.6.0-beta/coo_d_etat.lgx"
+          ]
+        }
+      ]
+    }
+  ]
+}
