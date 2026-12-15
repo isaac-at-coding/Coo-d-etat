@@ -329,6 +329,7 @@ private:
     int hookX_=-1, hookY_=0, ropeLength_=0;
     bool pecking_=false;
     int settleTicks_ = 0;
+    int tideTicks_ = 0;
     int turnsPlayed_ = 0;
 
     Weapon weapon_ = Weapon::Poozooka;

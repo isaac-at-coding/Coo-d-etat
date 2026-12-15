@@ -67,10 +67,26 @@ int main(){
         for(auto& b:g.pigeons()) assert(b.alive && b.hp==100);
         advance(g,kSuddenTick);
         if(env==0){
-            assert(g.waterY()==kWaterY-1);
+            assert(g.waterY()==kWaterY);
             int low=0;
             for(auto& b:g.pigeons())low=std::max(low,b.y/kFp);
-            advance(g,kSuddenTick+(kWaterY-1-low)*10);
+            int initial=kWaterY, completed=0;
+            while(g.waterY()>low){
+                const auto phase=g.phase();
+                const int water=g.waterY(), turn=g.turnsPlayed();
+                assert(g.tick()<kSuddenTick+12000);
+                advance(g,g.tick()+1);
+                if(phase!=Phase::Settle)assert(g.waterY()==water);
+                if(g.waterY()!=water)assert(g.waterY()==water-1 && g.turnsPlayed()==turn);
+                if(g.turnsPlayed()!=turn){
+                    assert(initial-g.waterY()==kTickHz);
+                    assert(g.turnTicks()==p.turnSeconds*kTickHz);
+                    assert(g.pigeons()[g.activePigeonIdx()].alive);
+                    initial=g.waterY();
+                    ++completed;
+                }
+            }
+            assert(completed>0);
             for(auto& b:g.pigeons())if(b.y/kFp==low)assert(!b.alive && b.submerged);
         }else if(env==1){
             assert(g.edge()==kEdgeMargin+28);

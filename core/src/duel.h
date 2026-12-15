@@ -113,8 +113,12 @@ class Duel {
                 // Stagger repairs so both nodes don't restart together.
                 auto now=Clock::now();
                 if(up && !m->leaving){
-                    if(!retry.time_since_epoch().count() || (!m->side && !ack) ||
-                       (m->acknowledged && now-m->confirmedAt<std::chrono::seconds(10)))
+                    if(m->acknowledged){
+                        // Schedule from the last confirmed round trip. A fresh
+                        // acknowledgement cancels a pending repair.
+                        if(now-m->confirmedAt<std::chrono::seconds(5))
+                            retry=m->confirmedAt+std::chrono::seconds(m->side?8:20);
+                    }else if(!retry.time_since_epoch().count() || (!m->side && !ack))
                         retry=now+std::chrono::seconds(m->side?12:23);
                     if(now>=retry){
                         repair=true;
@@ -213,7 +217,7 @@ public:
                 else if(!mail->acknowledged)waiting=mail->status.empty()?"Connecting to Logos Delivery…":mail->status;
                 else if(Clock::now()-mail->confirmedAt>std::chrono::seconds(60))
                     fault="Connection lost. Return to the menu to start another match.";
-                else if(Clock::now()-mail->confirmedAt>std::chrono::seconds(14))waiting="Connection interrupted. Waiting for player…";
+                else if(Clock::now()-mail->confirmedAt>std::chrono::seconds(14))waiting=Clock::now()-mail->heard>std::chrono::seconds(14) ? "No messages from the other player. Reconnecting…" : "Messages arriving, but no confirmation. Reconnecting…";
                 else if(g.activeTeam()==side){
                     auto& packet=mail->tx;
                     if(packet.turn!=g.turnsPlayed()){

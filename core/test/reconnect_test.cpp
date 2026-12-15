@@ -7,6 +7,7 @@ using namespace std::chrono_literals;
 using nlohmann::json;
 
 // Simulate loss in both directions without shutting down either game instance.
+static std::atomic<int> guestRepairs{0};
 static std::atomic<bool> blocked{true}, dropped{false};
 struct Switchable : gk::ScoreTransport {
     std::unique_ptr<gk::ScoreTransport> link;
@@ -22,7 +23,7 @@ struct Switchable : gk::ScoreTransport {
         },status);
     }
     void reconnect() override{
-        if(guest)blocked=false;
+        if(guest){blocked=false;++guestRepairs;}
     }
     bool send(const std::string& topic,const std::vector<unsigned char>& data,std::string& why) override{
         return !offline && link->send(topic,data,why);
@@ -60,6 +61,7 @@ int main(){
     puts("One-way startup held both clocks until the guest reconnected.");
     offline=true;
     std::this_thread::sleep_for(16s);
+    assert(guestRepairs>=2); // repaired during the outage, before host restart
     step();
     auto h=a["tick"],g=b["tick"];
     for(int i=0;i<20;++i){

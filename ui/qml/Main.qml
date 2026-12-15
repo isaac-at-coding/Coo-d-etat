@@ -153,7 +153,7 @@ CooShell {
     property real waterLine:st.waterY ?? 408
     Behavior on waterLine {
         enabled:root.screen==="play" && root.curEnv===0 && !root.paused
-        NumberAnimation { duration:320; easing.type:Easing.Linear }
+        NumberAnimation { duration:40; easing.type:Easing.Linear }
     }
     readonly property int elapsed:(fr?.tick||0)-(st.suddenTick||9000)
     readonly property int quake:curEnv===2 && elapsed>=0 ? elapsed%240 : 240
@@ -643,8 +643,8 @@ CooShell {
             }
 
             Surf {
-                stopped:root.paused || !root.activeNow
-                visible: root.curEnv===0 && root.screen==="play"
+                stopped:root.paused || !root.activeNow || root.screen==="over"
+                visible: root.curEnv===0 && (root.screen==="play" || root.screen==="over")
                 margin: Math.max(0, (screenBox.width/screenBox.baseK - root.rw)/2)+16
                 x: -margin
                 y:root.waterLine-6

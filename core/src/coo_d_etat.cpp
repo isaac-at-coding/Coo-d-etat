@@ -525,8 +525,15 @@ std::string CooDEtatGame::step(int input, const std::vector<int64_t>& digests) {
         stepAirdrops();
         stepProjectiles();
         if (allSettled()) {
-            --settleTicks_;
-            if (settleTicks_ <= 0) {
+            // One fixed second of tide per handover. Finish drowning checks
+            // before choosing the next living pigeon or starting its clock.
+            if (settleTicks_ > 0 && --settleTicks_ == 0 &&
+                env_ == Env::Island && tick_ >= kSuddenTick)
+                tideTicks_ = kTickHz;
+            if (tideTicks_ > 0) {
+                waterY_ = std::max(0,waterY_-1);
+                --tideTicks_;
+            } else if (settleTicks_ == 0) {
                 checkEndConditions();
                 if (!over_ && phase_ != Phase::VictoryDigest) advanceTurn();
             }
@@ -1168,10 +1175,8 @@ bool CooDEtatGame::sheltered(const Pigeon& bird) const {
 
 void CooDEtatGame::stepEnvironment(){
     const int elapsed=int(tick_)-kSuddenTick;
-    if(elapsed>=0){
-        if(env_==Env::Island) {
-            waterY_=std::max(0,kWaterY-1-elapsed/10);
-        } else if(env_==Env::Canyon) {
+    if(elapsed>=0 && env_!=Env::Island){
+        if(env_==Env::Canyon) {
             edge_=std::min(kW/2,kEdgeMargin+28*(1+elapsed/(6*kTickHz)));
             if(hookX_>=0 && !solid(hookX_,hookY_)) releaseHook();
         } else if(elapsed%(8*kTickHz)==0) {
@@ -1440,7 +1445,7 @@ uint32_t CooDEtatGame::stateHash32() const {
     h = fnvMix(h, static_cast<uint32_t>(turnTicks_));
     h = fnvMix(h, static_cast<uint32_t>(chunks_));
     h = fnvMix(h, static_cast<uint32_t>(queue_.size()));
-    for(int v:{params_.weather,waterY_,edge_,strikeX_,strikeY_,int(weapon_),charge_,shotsLeft_,int(planted_),int(secondShot_),peckBudget_,peckTicks_,
+    for(int v:{params_.weather,waterY_,tideTicks_,edge_,strikeX_,strikeY_,int(weapon_),charge_,shotsLeft_,int(planted_),int(secondShot_),peckBudget_,peckTicks_,
                nextSupplyTurn_,supply_.x,supply_.y,supply_.reward,int(supply_.active),int(supply_.landed)}) h=fnvMix(h,v);
     for(int t:{0,1}) for(int v:{mineAmmo_[t],heavyAmmo_[t],airdropAmmo_[t],clusterAmmo_[t],kamikazeAmmo_[t]}) h=fnvMix(h,v);
     h=fnvMix(h,hookX_+1);
@@ -1489,7 +1494,7 @@ nlohmann::json CooDEtatGame::summary() const {
 gk::Spec spec() {
     gk::Spec s;
     s.id = "coo-d-etat";
-    s.rulesVersion = 16;
+    s.rulesVersion = 17;
     s.make = [](const std::string& seedHex, const nlohmann::json& params,
                 gk::Limits& lim, std::string& why) -> std::unique_ptr<gk::Game> {
         Params p;
