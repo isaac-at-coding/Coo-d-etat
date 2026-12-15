@@ -38,6 +38,6 @@ std::string CooDEtatCoreImpl::sound(const std::string& requestJson) {
     bool ok = false;
     if (q.is_object() && q.contains("folder") && q["folder"].is_string() && q.contains("name") && q["name"].is_string()
         && q.contains("loops") && q["loops"].is_number_integer())
-        ok = coo_d_etat::sound::clip(q["folder"].get<std::string>(), q["name"].get<std::string>(), q["loops"].get<int>());
+        ok = coo_d_etat::sound::clip(q["folder"].get<std::string>(), q["name"].get<std::string>(), q["loops"].get<int>(), q.contains("impactTicks") && q["impactTicks"].is_number_integer() ? q["impactTicks"].get<int>() : 0);
     return nlohmann::json{{"ok", ok}}.dump();
 }

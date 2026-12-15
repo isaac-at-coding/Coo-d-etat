@@ -41,6 +41,7 @@ Item {
     property var info: null
     property var fr: null
     property bool paused: false
+    property bool showFps: false
     property int frameNo: 0
     property int inFlight: 0
     property int seq: 0
@@ -158,8 +159,8 @@ Item {
         Connections { target: shell; function onNickEditChanged() { if (nameField.text !== shell.nickEdit) nameField.text = shell.nickEdit } }
     }
     Timer {
-        interval: shell.screen === "play" ? 15000 : 4000; repeat: true; triggeredOnStart: true
-        running: shell.activeNow && shell.coreName !== ""
+        interval: 4000; repeat: true; triggeredOnStart: true
+        running: shell.activeNow && shell.coreName !== "" && shell.screen!=="play"
         onTriggered: shell.refreshBoard()
     }
 
@@ -330,11 +331,24 @@ Item {
             }
         })
     }
+    // Pace fixed physics steps against elapsed display time. Keep at most one
+    // missed step, so a stall never causes a burst of queued input requests.
+    readonly property bool advancing: screen==="play" && (networkDuel ? !fr?.closed : !paused && activeNow)
+    FrameAnimation {
+        running:shell.advancing && shell.activeNow
+        property real pending:0
+        onRunningChanged:pending=0
+        onTriggered:{
+            pending=Math.min(2,pending+frameTime*30)
+            if(pending<0.999 || shell.inFlight >= (shell.serialInput ? 1 : 2))return
+            pending-=1
+            shell.tick()
+        }
+    }
     Timer {
-        interval: 33; repeat: true
-        // An online opponent may hand over while this window is in the background.
-        running: shell.screen === "play" && (shell.networkDuel ? !shell.fr?.closed : !shell.paused && shell.activeNow)
-        onTriggered: shell.tick()
+        interval:33;repeat:true
+        running:shell.advancing && shell.networkDuel && !shell.activeNow
+        onTriggered:shell.tick()
     }
 
     Keys.onPressed: function (e) {
@@ -345,7 +359,7 @@ Item {
         else if (shell.screen==="play" && shell.keyFn(e, true)) {}
         else if (k === Qt.Key_P && shell.screen === "play") shell.paused = !shell.paused
         else if (k === Qt.Key_Escape && shell.screen==="over") { shell.message=""; shell.screen="start" }
-        else if (k === Qt.Key_Escape) shell.giveUp()
+        else if (k === Qt.Key_Escape && shell.screen==="play") shell.paused=true
         else if ((k === Qt.Key_Return || k === Qt.Key_Enter) && (shell.screen === "start" || shell.screen === "over")) shell.replay()
         else return
         e.accepted = true
@@ -405,6 +419,10 @@ Item {
                         Text { text: "Animate menu"; color: "white"; font.pixelSize: 16; Layout.fillWidth: true }
                         Switch { checked: menu.animateScene; onToggled: menu.animateScene=checked }
                     }
+                    RowLayout {
+                        Text { text: "Show FPS"; color: "white"; font.pixelSize: 16; Layout.fillWidth: true }
+                        Switch { checked: shell.showFps; onToggled: shell.showFps=checked }
+                    }
                     Text { text: "Custom matches use Practice. Only standard Play matches can qualify for RLN membership."; color: "#badced"; font.pixelSize: 14; Layout.fillWidth: true; wrapMode: Text.Wrap }
                     Text { text: shell.help; color: "#ffdc8c"; font.pixelSize: 14; Layout.fillWidth: true; wrapMode: Text.Wrap }
         ColumnLayout {
@@ -425,6 +443,43 @@ Item {
 
                 }
             }
+        }
+    }
+
+    Rectangle {
+        id: fpsMeter
+        visible: shell.showFps && shell.screen==="play" && shell.activeNow && !shell.paused
+        anchors.left: parent.left
+        anchors.bottom: parent.bottom
+        anchors.margins: 16
+        width: 75; height: 26; radius: 9
+        color: "#d4102942"
+        property int frames: 0
+        property double startedAt: 0
+        property int fps: -1
+        onVisibleChanged: {
+            frames=0
+            fps=-1
+            startedAt=Date.now()
+        }
+        FrameAnimation {
+            running: fpsMeter.visible
+            onTriggered: {
+                fpsMeter.frames++
+                const now=Date.now()
+                const elapsed=now-fpsMeter.startedAt
+                if(elapsed<1000) return
+                fpsMeter.fps=Math.round(1000*fpsMeter.frames/elapsed)
+                fpsMeter.frames=0
+                fpsMeter.startedAt=now
+            }
+        }
+        Text {
+            anchors.centerIn: parent
+            color: "white"
+            font.pixelSize: 13
+            font.bold: true
+            text: (fpsMeter.fps<0 ? "–" : fpsMeter.fps)+" FPS"
         }
     }
 }

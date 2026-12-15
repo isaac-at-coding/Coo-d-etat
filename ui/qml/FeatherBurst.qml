@@ -9,9 +9,9 @@ Item {
     // Use the same integer discs as the simulation, including any later tunnel cuts.
     function floorAt(column,from) {
         const hm=game.lvl?.heightmap
-        if(!hm || column<0 || column>=hm.length) return game.rh
+        if(!hm || column<0 || column>=hm.length) return Infinity
         const edge=game.st.edge||0
-        if(column<edge || column>=hm.length-edge) return game.rh
+        if(column<edge || column>=hm.length-edge) return Infinity
         let y=Math.ceil(from)
         function surface(start){
             let best=Math.max(start,hm[column])
@@ -29,7 +29,7 @@ Item {
                 i=-1
             }
         }
-        return y
+        return y>=game.rh ? Infinity : y
     }
     Repeater {
         model:13
@@ -45,7 +45,7 @@ Item {
             x:endX*Math.min(1,age/10)+Math.sin(age*.4+index)*Math.max(0,1-age/12)*2
             y:altitude
             rotation:resting?Math.sin(index*3.8)*32:age*(index%2?18:-21)
-            visible:burst.fallenBird && burst.fallenBird.y+altitude < burst.game.waterLine
+            visible:burst.fallenBird && burst.fallenBird.y+altitude < burst.game.featherLimit
             Timer {
                 interval:23;repeat:true
                 running:feather.visible && !burst.stopped && (!feather.resting || feather.lastRevision!==burst.revision)

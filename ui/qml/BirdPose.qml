@@ -32,6 +32,16 @@ Item {
     readonly property int glanceBeat:(tick+Math.floor(seed/7))%(80+seed%147)
     readonly property real shuffle:idle && beat<18 && (cycle+seed)%4!==0 ? Math.sin(beat*Math.PI/18)*((cycle+seed)%2?1:-1) : 0
     readonly property int angle: ((quarter*90+540)%360)-180
+    Item {
+        visible:pose.tool===10 || pose.bird.anim===9
+        x:pose.width/2-pose.bird.facing*6; y:pose.height*244/256-9
+        transform:Scale {xScale:pose.bird.facing}
+        Item {
+            rotation:pose.bird.aim||0
+            Rectangle {x:-10;y:-2.5;width:12;height:5;radius:1;color:"#535969";border.color:"#242435";border.width:.65}
+            Rectangle {x:-11;y:-3.4;width:3;height:6.8;radius:.8;color:"#ac8250";border.color:"#272338";border.width:.65}
+        }
+    }
     // The ground clips the head during the hold. Give the recovery arc room above it.
     Item {
         y:-height+parent.height*244/256
@@ -60,7 +70,7 @@ Item {
                 slap:pose.bird.anim===8?Math.sin(Math.PI*pose.bird.animTick/15):0
                 lean:pose.tool===10?(pose.charging?43:28):pose.bird.anim===9?42*(1-pose.bird.animTick/15):pose.firing?-(pose.bird.anim===5?20:16)*pose.kick:pose.tossing?15*Math.sin(pose.bird.animTick*.31):pose.drilling?19+Math.sin(pose.tick*1.57)*16:pose.shuffle*5
                 gripping:pose.shown>=0 && pose.shown<=3
-                rotation:pose.impact ? pose.angle*(1-pose.release*pose.release) :
+                rotation:pose.impact ? pose.angle*(1-pose.release*pose.release) + (pose.bird.tumble||0)*360*Math.min(1,pose.age/14) :
                     pose.bird.grounded && pose.bird.knocked ? 0 : (pose.bird.spinDeg||0)
             }
         }

@@ -2,10 +2,10 @@
   "name": "coo_d_etat",
   "display_name": "Coo d’État",
   "icon": "icon.png",
-  "version": "0.6.0",
+  "version": "0.7.5",
   "type": "ui_qml",
   "category": "games",
-  "description": "Single-player pigeon battles against the computer.",
+  "description": "Battle the computer, share a keyboard or invite a friend over Logos Delivery.",
   "view": "qml/Main.qml",
   "dependencies": [
     "coo_d_etat_core"

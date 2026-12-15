@@ -27,16 +27,6 @@ Rectangle {
         return "Your replay passed the local check. Submit it for membership verification on Logos Delivery."
     }
     MouseArea { anchors.fill:parent }
-    component Action: Rectangle {
-        required property string label
-        property bool primary:false
-        signal tapped()
-        height:46; radius:14
-        color:primary?(hit.containsMouse?"#ffdf81":"#ffbe40"):(hit.containsMouse?"#376383":"#214965")
-        opacity: enabled?1:.65
-        Text { anchors.centerIn:parent; font.bold:true; font.pixelSize:16; color:parent.primary?"#112f45":"#fffbec"; text:parent.label }
-        MouseArea { id:hit;anchors.fill:parent; hoverEnabled:true;cursorShape:Qt.PointingHandCursor;onClicked:parent.tapped() }
-    }
     Rectangle {
         anchors.centerIn:parent; width:490; height:content.height+54; radius:32
         scale:Math.min(1,(result.width-22)/width,(result.height-22)/height)
@@ -82,20 +72,20 @@ Rectangle {
             }
             Text {text:"RLN MEMBERSHIP";color:"#78dfd0";font.pixelSize:13;font.letterSpacing:1.4;font.bold:true}
             Text {width:parent.width;wrapMode:Text.Wrap;color:"#e4f3f9";font.pixelSize:15;textFormat:Text.PlainText;text:result.detail}
-            Action {
+            MenuAction {
                 visible:eligible && status!=="active";enabled:!pending
                 width:parent.width; primary:true; label:pending?"Claim in progress…":status==="failed"?"Retry claim":"Claim RLN membership"
                 onTapped:game.claimMembership()
             }
-            Action {
+            MenuAction {
                 width:parent.width;visible:game.hasBoard && game.checkedWin && !!game.info?.claimable
                 label:game.posted==="posted"?"Score posted":game.posted==="posting"?"Posting…":game.posted?"Retry score upload":"Post score as "+(game.nickEdit.trim()||"anonymous")
                 enabled:game.posted!=="posting" && game.posted!=="posted"; onTapped:game.postScore()
             }
             Row {
                 spacing:10
-                Action {width:212;label:"Main menu";onTapped:{game.screen="start"; game.message="";game.forceActiveFocus()}}
-                Action {width:212;label:game.networkDuel?"New match":"Rematch";primary:!eligible || status==="active";onTapped:game.replay()}
+                MenuAction {width:212;label:"Main menu";onTapped:{game.screen="start"; game.message="";game.forceActiveFocus()}}
+                MenuAction {width:212;label:game.networkDuel?"New match":"Rematch";primary:!eligible || status==="active";onTapped:game.replay()}
             }
         }
     }

@@ -2,11 +2,11 @@
   "name": "coo_d_etat_core",
   "display_name": "Coo d’État Core",
   "icon": "icon.png",
-  "version": "0.6.0",
+  "version": "0.7.5",
   "type": "core",
   "interface": "universal",
   "category": "games",
-  "description": "Single-player GameKit rules and replay verification for Coo d’État.",
+  "description": "GameKit rules and replay verification for Coo d’État.",
   "main": "coo_d_etat_core_plugin",
   "dependencies": [
     {

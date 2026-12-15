@@ -7,6 +7,14 @@ namespace {
 constexpr int kGravity = 26;
 
 constexpr int kMaxCharge = 100;
+// Accumulate fractional wind without rounding away low wind levels.
+constexpr int rocketDrift(int wind, int age) {
+    return (13*wind*age)/10 - (13*wind*(age-1))/10;
+}
+static_assert(rocketDrift(1,4)==2 && rocketDrift(-1,4)==-2);
+constexpr int rocketSpeed(int power) {
+    return 460 + power * 13 + std::max(0,power-65)*18;
+}
 
 constexpr int16_t kSinQ[91] = {
       0,   4,   9,  13,  18,  22,  27,  31,  36,  40,  44,  49,  53,
@@ -206,6 +214,7 @@ void CooDEtatGame::generateIsland() {
 
 void CooDEtatGame::generateDistrict() {
     heightmap_.fill(kH);
+    waterY_=kH;
     const bool city=env_==Env::City;
     const int span=kW-2*kEdgeMargin;
     const int count=(city?6:4)+rng_.below(3);
@@ -222,6 +231,12 @@ void CooDEtatGame::generateDistrict() {
         if(city && i==tower-1) top=218+rng_.below(42);
         if(i==0) top=267+rng_.below(41);
         if(i==1) top=134+rng_.below(24);
+        // Join neighbouring roofs in groups, retaining open streets between groups.
+        if(city && i>0 && (i+tower)%3!=0){
+            const auto& prev=districts_.back();
+            top=std::clamp(prev[2]+int(rng_.below(9))-4,130,316);
+            blocks_.push_back({prev[1],std::min(top,prev[2])-4,left-prev[1],9,10});
+        }
         districts_.push_back({left,right,top});
         const int crest=width/3+rng_.below(width/3);
         const int rise=26+rng_.below(46);
@@ -244,7 +259,7 @@ void CooDEtatGame::generateDistrict() {
         }
         // Collidable additions share their rectangles with the terrain painter.
         if(city && i==tower){
-            const int x=left+width/2, y=top-103;
+            const int x=left+width/2, y=std::max(34,top-103);
             blocks_.push_back({x-3,y-34,6,26,7});
             blocks_.push_back({x-7,y,14,top-y,1});
             blocks_.push_back({x-41,y-8,202,8,2});
@@ -254,9 +269,7 @@ void CooDEtatGame::generateDistrict() {
             blocks_.push_back({left+12,top-17,26,17,5});
         } else if(city && i>1){
             blocks_.push_back({right-32,top-32,20,32,8});
-        } else if(!city && i%2){
-            // A separate shelf protects a patch of ground from the sun.
-            blocks_.push_back({left+width/2-31,top-39,62,11,6});
+
         }
         left=boundary;
     }
@@ -729,11 +742,11 @@ void CooDEtatGame::stepAi() {
 
         for (int deg : candDegs) {
             for (int pow : candPows) {
-                int32_t sx = me.x, sy = me.y - kAimHeight * kFp, speed = 460 + pow * 13;
+                int32_t sx = me.x, sy = me.y - kAimHeight * kFp, speed = rocketSpeed(pow);
                 int32_t vx = (me.facing * cosDeg(deg) * speed) / kFp;
                 int32_t vy = (-sinDeg(deg) * speed) / kFp;
                 for (int t = 0; t < 115; ++t) {
-                    vx += wind_ * 2; vy += kGravity; sx += vx; sy += vy;
+                    vx += rocketDrift(wind_,t+1); vy += kGravity; sx += vx; sy += vy;
                     int px = sx / kFp, py = sy / kFp;
                     if (px < 0 || px >= kW || py >= kH) break;
                     if (solid(px, py)) {
@@ -769,6 +782,8 @@ void CooDEtatGame::stepAi() {
 void CooDEtatGame::fireCurrentWeapon(int power, int column, int direction) {
     Pigeon& p = pigeons_[activePigeon_];
     charging_ = false; charge_ = 0;
+    ++fireCount_;
+    firedWeapon_=static_cast<int>(weapon_);
     int32_t startX = p.x, startY = p.y - kAimHeight * kFp;
     int32_t dxDir = p.facing * cosDeg(p.aimDeg), dyDir = -sinDeg(p.aimDeg);
 
@@ -808,6 +823,7 @@ void CooDEtatGame::fireCurrentWeapon(int power, int column, int direction) {
                 if(solid(p.x/kFp+i*p.facing,p.y/kFp-9+(other.y-p.y)/kFp*i/dx)){clear=false;break;}
             if(clear){nearest=dx;target=&other;}
         }
+        lastSlapHit_ = target != nullptr;
         if(target){
             damagePigeon(*target,5);
             target->vx=p.facing*380; target->vy=-255;
@@ -871,14 +887,15 @@ void CooDEtatGame::fireCurrentWeapon(int power, int column, int direction) {
         p.inRocket = true;
     }
 
-    int32_t speed = (weapon_ == Weapon::Kamikaze) ? (760 + power * 6) : (460 + power * 13);
+    int32_t speed = (weapon_ == Weapon::Kamikaze) ? (760 + power * 6) :
+        weapon_==Weapon::Poozooka ? rocketSpeed(power) : (460 + power * 13);
     Projectile pr;
     pr.x = startX + dxDir * 6; pr.y = startY + dyDir * 6;
     pr.vx = (dxDir * speed) / kFp; pr.vy = (dyDir * speed) / kFp;
     pr.weapon = weapon_;
     pr.team = activeTeam_;
     pr.shooter = static_cast<int16_t>(activePigeon_);
-    pr.fuse = static_cast<int16_t>(fuseSec_ * kTickHz);
+    pr.fuse = static_cast<int16_t>(grenadeFuseSec() * kTickHz);
     pr.active = true;
     projectiles_.push_back(pr);
     phase_ = Phase::Action;
@@ -910,6 +927,29 @@ void CooDEtatGame::stepAirdrops() {
     airdrops_.erase(std::remove_if(airdrops_.begin(), airdrops_.end(), [](const AirdropRun& a) { return !a.active; }), airdrops_.end());
 }
 
+// Forecast only the audible approach, using the same integer substeps as flight.
+int CooDEtatGame::forecastImpact(Projectile shot) const {
+    if (shot.weapon != Weapon::Fowlitzer || shot.vy <= 0) return -1;
+    for (int tick=1; tick<=40; ++tick) {
+        shot.vx += wind_*2;
+        shot.vy += kGravity;
+        const int steps=std::max(std::abs(shot.vx),std::abs(shot.vy))/kFp+1;
+        for(int i=0; i<steps; ++i){
+            shot.x+=shot.vx/steps;
+            shot.y+=shot.vy/steps;
+            int x=shot.x/kFp, y=shot.y/kFp;
+            if(x< -32 || x>=kW+32 || y>=waterY_) return tick;
+            if(solid(x,y)) return tick;
+            for(const auto& bird:pigeons_){
+                if(!bird.alive || bird.inRocket) continue;
+                int dx=x-bird.x/kFp, dy=y-bird.y/kFp+kAimHeight;
+                if(dx*dx+dy*dy<=24) return tick;
+            }
+        }
+    }
+    return -1;
+}
+
 void CooDEtatGame::stepProjectiles() {
     std::vector<Projectile> spawned;
     for (auto& pr : projectiles_) {
@@ -921,7 +961,7 @@ void CooDEtatGame::stepProjectiles() {
             if ((pr.age & 1)==0) pr.vx += wind_;
         } else {
             if ((pr.weapon == Weapon::Poozooka || pr.weapon==Weapon::Fowlitzer || pr.weapon == Weapon::Airdrop) && !pr.isBomblet) {
-                pr.vx += wind_ * 2;
+                pr.vx += pr.weapon==Weapon::Poozooka ? rocketDrift(wind_,pr.age) : wind_*2;
             }
             pr.vy += kGravity;
         }
@@ -936,6 +976,7 @@ void CooDEtatGame::stepProjectiles() {
             int32_t nx = pr.x + sx, ny = pr.y + sy;
             int px = nx / kFp, py = ny / kFp;
             if (px < -32 || px >= kW + 32 || py >= waterY_) {
+                if(env_==Env::Island && px>=0 && px<kW && py>=waterY_) ++waterHits_;
                 pr.active = false;
                 if (pr.weapon == Weapon::Kamikaze && pr.shooter >= 0 && pr.shooter < static_cast<int>(pigeons_.size())) {
                     Pigeon& sh = pigeons_[pr.shooter];
@@ -988,6 +1029,7 @@ void CooDEtatGame::stepProjectiles() {
                 explode(ex, ey, 11, 22, 480, BlastKind::ClusterFragment);
             } else if (pr.weapon == Weapon::Cluster) {
                 explode(ex, ey, 14, 30, 560, BlastKind::Cluster);
+                blasts_.back().clusterShell=true;
                 constexpr int32_t spreadVx[4] = {-390, -135, 135, 390};
                 for (int i = 0; i < 4; ++i) {
                     Projectile b;
@@ -997,7 +1039,7 @@ void CooDEtatGame::stepProjectiles() {
                     spawned.push_back(b);
                 }
             } else if (pr.weapon == Weapon::Grenade) {
-                explode(ex, ey, 18, 50, 740, BlastKind::Grenade);
+                explode(ex, ey, 18, 55, 740, BlastKind::Grenade);
             } else if (pr.weapon == Weapon::Airdrop) {
                 explode(ex, ey, 15, 25, 560, BlastKind::Grenade);
                 craters_.back().white=blasts_.back().white=true;
@@ -1043,7 +1085,7 @@ void CooDEtatGame::stepSupply(){
             case 3: {
                 Mine trap;
                 trap.x=box.x*kFp; trap.y=box.y*kFp;
-                trap.triggered=true;trap.fuse=45;trap.placedTurn=turnsPlayed_;
+                trap.triggered=true;trap.fuse=51;trap.crateRecipient=box.recipient;
                 mines_.push_back(trap);break;
             }
         }
@@ -1076,9 +1118,9 @@ void CooDEtatGame::stepMines() {
                 if (!p.alive || p.inRocket) continue;
                 int dx = (p.x - m.x) / kFp;
                 int dy = ((p.y - 4 * kFp) - m.y) / kFp;
-                if (dx * dx + dy * dy <= 100) { // within 10px
+                if (dx * dx + dy * dy <= 169) { // within 13px
                     m.triggered = true;
-                    m.fuse = 45; // 1.5s countdown
+                    m.fuse = 51; // 1.7s countdown
                     break;
                 }
             }
@@ -1088,8 +1130,13 @@ void CooDEtatGame::stepMines() {
             --m.fuse;
             if (m.fuse <= 0) {
                 m.active = false;
-                bool hitAny = explode(m.x / kFp, m.y / kFp, 14, 15, 520, BlastKind::Cluster);
-                if ((hitAny || m.placedTurn==turnsPlayed_) && phase_ == Phase::Turn) {
+                const int recipient=m.crateRecipient;
+                const int priorHp=recipient>=0 ? pigeons_[recipient].hp : 0;
+                bool hitAny = explode(m.x / kFp, m.y / kFp, 14, 20, 520, BlastKind::Cluster);
+                const bool endsTurn=recipient>=0 ?
+                    (activePigeon_==recipient && pigeons_[recipient].hp<priorHp) :
+                    (hitAny || m.placedTurn==turnsPlayed_);
+                if (endsTurn && phase_ == Phase::Turn) {
                     releaseHook();
                     finishAttack();
                 }
@@ -1149,7 +1196,7 @@ void CooDEtatGame::stepEnvironment(){
         for(auto& m:mines_) if(m.active && std::abs(m.x/kFp-strikeX_)<=18 &&
                 m.y/kFp<=strikeY_+4 && exposed(m.x/kFp,m.y/kFp)){
             m.active=false;
-            explode(m.x/kFp,m.y/kFp,14,15,520,BlastKind::Cluster);
+            explode(m.x/kFp,m.y/kFp,14,20,520,BlastKind::Cluster);
         }
     }
     for(auto& b:pigeons_) if(b.alive && !b.inRocket){
@@ -1171,6 +1218,17 @@ void CooDEtatGame::stepPigeons() {
             damagePigeon(p,p.hp);
             continue;
         }
+        // Follow at most ten pixels of contiguous downhill ground per landing.
+        int landingAge=int(tick_)-p.landedAt;
+        if(p.tumble && landingAge>0 && landingAge<=10 && p.grounded && p.anim==Anim::Idle){
+            int next=px+p.tumble, y=py;
+            while(y<py+4 && !solid(next,y+1)) ++y;
+            if(y>=py+4 || solid(next,y) || solid(next,y-6)) p.tumble=0;
+            else {
+                px=next; py=y;
+                p.x=px*kFp; p.y=py*kFp;
+            }
+        }
         if (p.grounded && !solid(px, py + 1)) { p.grounded = false; p.descentTicks = 0; }
         if (!p.grounded) {
             int32_t gStep = p.flapped && !p.swinging ? (p.vy<0 ? 52 : 36) : kGravity;
@@ -1190,11 +1248,30 @@ void CooDEtatGame::stepPigeons() {
                 if(sy>0) p.dropFp+=sy;
                 if (sy > 0 && npy < waterY_ && solid(npx, npy + 1)) {
                     p.x = nx; p.y = npy * kFp; p.grounded = true; p.spinVel = 0; p.animTicks = 0; p.vx = 0; p.vy = 0;
+                    // A direct landing also trips a freshly planted mine.
+                    for (auto& mine : mines_) {
+                        if (mine.active && !mine.triggered &&
+                            std::abs(p.x - mine.x) <= 12 * kFp &&
+                            std::abs(p.y - mine.y) <= 6 * kFp) {
+                            mine.triggered = true;
+                            mine.fuse = 51;
+                        }
+                    }
                     p.flapsLeft = 2;
                     if (p.anim == Anim::Flap) { p.anim = Anim::Idle; p.animTicks = 0; }
                     if (p.knocked || p.descentTicks>=12) {
                         p.landedAt=tick_;
                         p.landingAngle=p.spinDeg;
+                        p.tumble=0;
+                        const int angle=std::abs(p.spinDeg);
+                        if(angle<135 || angle>=225){
+                            for(int dir:{-1,1}){
+                                if(!solid(npx+dir*5,npy+4) && solid(npx+dir*5,npy+9)){
+                                    p.tumble=dir;
+                                    break;
+                                }
+                            }
+                        }
                     }
                     if(p.dropFp>=30*kFp) damagePigeon(p,fallDamage(p.descentTicks,p.flapped));
                     p.dropFp=0;
@@ -1375,6 +1452,8 @@ uint32_t CooDEtatGame::stateHash32() const {
         h = fnvMix(h, static_cast<uint32_t>(p.vx));
         h = fnvMix(h, static_cast<uint32_t>(p.vy));
         h=fnvMix(h,p.dropFp);
+        h=fnvMix(h,p.tumble);
+        h=fnvMix(h,p.landedAt);
         h=fnvMix(h,p.descentTicks*8+4*p.swinging+2*p.launched+p.flapped);
         h = fnvMix(h, static_cast<uint32_t>(p.hp));
         h = fnvMix(h, static_cast<uint32_t>(p.aimDeg));
@@ -1388,7 +1467,7 @@ uint32_t CooDEtatGame::stateHash32() const {
         h = fnvMix(h, static_cast<uint32_t>(pr.fuse));
     }
     for (const auto& m : mines_) {
-        h=fnvMix(h,m.placedTurn); h=fnvMix(h,m.armTicks);
+        h=fnvMix(h,m.crateRecipient); h=fnvMix(h,m.placedTurn); h=fnvMix(h,m.armTicks);
         h = fnvMix(h, static_cast<uint32_t>(m.x));
         h = fnvMix(h, static_cast<uint32_t>(m.y));
         h = fnvMix(h, static_cast<uint32_t>(m.fuse | (m.triggered ? 0x10000 : 0)));
@@ -1410,7 +1489,7 @@ nlohmann::json CooDEtatGame::summary() const {
 gk::Spec spec() {
     gk::Spec s;
     s.id = "coo-d-etat";
-    s.rulesVersion = 11;
+    s.rulesVersion = 16;
     s.make = [](const std::string& seedHex, const nlohmann::json& params,
                 gk::Limits& lim, std::string& why) -> std::unique_ptr<gk::Game> {
         Params p;

@@ -111,6 +111,12 @@ function paint(c,level,bottom) {
     }
     for(const [x,y,w,h,type] of level.blocks){
         if(type===9)continue
+        if(type===10){
+            rect("#364454",x,y,w,h)
+            rect("#98a0a1",x,y,w,2)
+            for(let d=2;d<w-3;d+=6)rect("#c29750",x+d,y+3,3,2)
+            continue
+        }
         if(type===7){
             // Support stays and a hanging hoist are trim on the solid steel boom.
             const mast=x+3

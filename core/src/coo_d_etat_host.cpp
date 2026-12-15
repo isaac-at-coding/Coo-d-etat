@@ -149,7 +149,7 @@ std::unique_ptr<MatchHost> makeHost(
                 {"x", p.x / kFp}, {"y", p.y / kFp}, {"hp", p.hp}, {"team", p.team},
                 {"facing", p.facing}, {"aim", p.aimDeg}, {"alive", p.alive},
                 {"sheltered",g.params().weather==2 && g.sheltered(p)},{"grounded", p.grounded}, {"knocked", p.knocked}, {"spinDeg", p.spinDeg}, {"flaps", p.flapsLeft}, {"inRocket", p.inRocket},
-                {"slope",slope},{"burst",p.burst},{"submerged",p.submerged}, {"landedAt",p.landedAt}, {"landingAngle",p.landingAngle},
+                {"tumble",p.tumble},{"slope",slope},{"burst",p.burst},{"submerged",p.submerged}, {"landedAt",p.landedAt}, {"landingAngle",p.landingAngle},
                 {"anim", static_cast<int>(p.anim)}, {"animTick", p.animTicks}
             });
             if (p.alive) {
@@ -165,7 +165,7 @@ std::unique_ptr<MatchHost> makeHost(
                 {"x", pr.x / kFp}, {"y", pr.y / kFp}, {"vx", pr.vx}, {"vy", pr.vy},
                 {"wep", static_cast<int>(pr.weapon)}, {"team", pr.team},
                 {"fuse", (pr.fuse + kTickHz - 1) / kTickHz}, {"bomblet", pr.isBomblet},
-                {"age", pr.age}
+                {"age", pr.age},{"impactIn",g.forecastImpact(pr)}
             });
         }
         out["projectiles"] = prjs;
@@ -191,7 +191,7 @@ std::unique_ptr<MatchHost> makeHost(
 
         json bs = json::array();
         for (const auto& b : g.blasts()) {
-            bs.push_back({b.x, b.y, b.r, b.ttl, b.maxTtl, static_cast<int>(b.kind),b.white});
+            bs.push_back({b.x, b.y, b.r, b.ttl, b.maxTtl, static_cast<int>(b.kind),b.white,b.clusterShell});
         }
         out["blasts"] = bs;
 
@@ -217,7 +217,7 @@ std::unique_ptr<MatchHost> makeHost(
             {"secondShot",g.secondShot()},{"peckLeft",g.peckLeft()},
             {"mineAmmo", g.weaponAmmo(t, Weapon::Mine)},
             {"airdropAmmo", g.weaponAmmo(t, Weapon::Airdrop)},
-            {"shotgunShots",g.shotgunShots()}, {"kamikazeAmmo", g.weaponAmmo(t, Weapon::Kamikaze)},
+            {"waterHits",g.waterHits()},{"slapHit",g.slapHit()},{"fireCount",g.fireCount()},{"firedWeapon",g.firedWeapon()},{"shotgunShots",g.shotgunShots()}, {"kamikazeAmmo", g.weaponAmmo(t, Weapon::Kamikaze)},
             {"shotsLeft", g.shotsLeft()}, {"turns", g.turnsPlayed()},
             {"p0Alive", p0Alive}, {"p1Alive", p1Alive}, {"p0Hp", p0Hp}, {"p1Hp", p1Hp}
         };

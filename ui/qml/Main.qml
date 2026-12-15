@@ -87,7 +87,7 @@ CooShell {
     wonText: function (f) { return "Coo complete in " + f.seconds + " s" }
 
     prepareFn: function (info, done, fail) {
-        toolPressUntil=-1; prior=null; lastPeck=-20; waterLosses=0; splashView.stop(); terrainCanvas.applied=-1; root.reverseDrop=false; root.lvl = null; root.drawnCraters = -1; root.zoom = 1.0; root.manual=false; root.names=[]; root.clearKeys(); root.targetSlot=-1; root.pulse=false; root.guide=false; intro.restart()
+        toolPressUntil=-1; smoke=[]; reloadTimer.stop(); prior=null; lastPeck=-20; waterLosses=0; splashView.stop(); terrainCanvas.applied=-1; root.reverseDrop=false; root.lvl = null; root.drawnCraters = -1; root.zoom = 1.0; root.manual=false; root.names=[]; root.clearKeys(); root.targetSlot=-1; root.pulse=false; root.guide=false; intro.restart()
         root.call("level", [info.gameId], function (raw) {
             const t = root.parse(raw)
             if (!t || !t.ok) { fail("No map: " + ((t && t.error) || "no answer")); return }
@@ -96,6 +96,11 @@ CooShell {
             done()
         })
     }
+    property var smoke:[]
+    Timer {id:reloadTimer;interval:480;onTriggered:if(root.audible)root.cue("reload")}
+    Timer {id:attachTimer;interval:120;onTriggered:if(root.audible && root.st.hookX>=0)root.cue("hook")}
+    readonly property bool resultVisible:screen==="over" && !showingSplash
+    onResultVisibleChanged: if(resultVisible) cue(fr?.won?"victory":"defeat")
     property int waterLosses:0
     showingSplash:splashView.running && !!root.fr?.over
     Timer {id: splashView; interval:2100}
@@ -105,6 +110,14 @@ CooShell {
         }
         const lost=f.pigeons.filter(p=>p.submerged).length
         if(lost>waterLosses){splashView.restart()}
+        if (!prior || prior.tick!==f.tick) {
+            const rocket=f.projectiles.find(shot=>shot.wep===0)
+            if (rocket || smoke.length) {
+                const trail=smoke.filter(point=>f.tick-point.tick<10)
+                if (rocket && (!trail.length || f.tick-trail[trail.length-1].tick>=2)) trail.push({x:rocket.x,y:rocket.y,tick:f.tick})
+                smoke=trail
+            }
+        }
         audioFrame(f)
         waterLosses=lost
         if (root.names.length===0 && f.pigeons) root.assignNames(f.pigeons)
@@ -136,13 +149,18 @@ CooShell {
     readonly property int rw: root.lvl && root.lvl.w ? root.lvl.w : 448
     readonly property int rh: root.lvl && root.lvl.h ? root.lvl.h : 252
     readonly property int curEnv: root.lvl && root.lvl.env !== undefined ? root.lvl.env : 0
-    readonly property int waterLine:st.waterY ?? 408
+    readonly property real featherLimit:curEnv===0 ? waterLine : terrainCanvas.height+9
+    property real waterLine:st.waterY ?? 408
+    Behavior on waterLine {
+        enabled:root.screen==="play" && root.curEnv===0 && !root.paused
+        NumberAnimation { duration:320; easing.type:Easing.Linear }
+    }
     readonly property int elapsed:(fr?.tick||0)-(st.suddenTick||9000)
     readonly property int quake:curEnv===2 && elapsed>=0 ? elapsed%240 : 240
     readonly property var envNames: ["ISLAND", "CANYON", "CITY SKYLINE"]
 
     readonly property var weapons: [
-        { name: "POOZOOKA", icon: "assets/hud/fowlitzer.png", ammoKey: "" },
+        { name: "POOZOOKA", icon: "", ammoKey: "" },
         { name: "GRENADE",   icon: "assets/hud/grenade.png",       ammoKey: "" },
         { name: "SHOTGUN",   icon: "assets/hud/shotgun.png",       ammoKey: "" },
         { name: "CLUSTER",   icon: "assets/hud/cluster.png",       ammoKey: "clusterAmmo" },
@@ -152,7 +170,7 @@ CooShell {
         { name: "HOOK", icon:"",ammoKey:"" },
         { name: "PECK", icon:"",ammoKey:"" },
         { name: "WING SLAP", icon:"",ammoKey:"" },
-        { name: "FOWLITZER", icon:"",ammoKey:"fowlitzerAmmo" }
+        { name: "FOWLITZER", icon:"assets/hud/fowlitzer.png",ammoKey:"fowlitzerAmmo" }
     ]
 
     readonly property var blastScales: [0.8333, 0.6667, 0.4167, 0.1667, 1.0]
@@ -176,12 +194,12 @@ CooShell {
             switch(projectile.wep) {
             case 0: case 6: return "rocket"
             case 5: return "rainfall"
-            case 10: return "mortar"
+            case 10: if(projectile.vy>0 && projectile.impactIn>0) return "mortar"; break
             }
         }
         return ""
     }
-    readonly property string chargingSound: audible && sounds && st.charging && (selected===0 || selected===10) ? "charge" : ""
+    readonly property string chargingSound: audible && sounds && st.charging ? (selected===3 ? "clusterPin" : selected===1 ? "pin" : [0,10].includes(selected) ? "charge" : "") : ""
     property var playing:({})
     function clip(name,loops){
         if(!audioAvailable) return
@@ -207,11 +225,11 @@ CooShell {
     property bool engineAudio:typeof logos!=="undefined" && logos!==null && typeof logos.callModuleAsync==="function"
     readonly property string soundFolder:decodeURIComponent(String(Qt.resolvedUrl("assets/sfx")).replace(/^file:\/\//,""))
     function engineClip(name,loops){
-        call("sound",[JSON.stringify({folder:soundFolder,name:name,loops:loops})],function(raw){
-            if(parse(raw)?.ok || loops===-2 || !engineAudio) return
-            engineAudio=false
-            clip(name,loops)
-        })
+        const remaining=name==="mortar" ? fr?.projectiles?.find(p=>p.wep===10)?.impactIn : 0
+        const request={folder:soundFolder,name:name,loops:loops,impactTicks:remaining||0}
+        // A delayed reply for one effect must not disable the native mixer.
+        call("sound",[JSON.stringify(request)],function(raw){})
+
     }
     function channel(key,name,repeat){
         const old=playing[key]
@@ -222,8 +240,8 @@ CooShell {
     }
     onScoreChanged: channel("music",score,true)
     onAmbienceChanged: channel("ambient",ambience,true)
-    onFlightChanged: channel("flight",flight,true)
-    onChargingSoundChanged: channel("charge",chargingSound,false)
+    onFlightChanged: channel("flight",flight,flight!=="mortar")
+    onChargingSoundChanged: { channel("charge",chargingSound==="charge"?"charge":"",false); if(chargingSound==="pin" || chargingSound==="clusterPin")cue(chargingSound) }
     property var usedCues:({})
     function hush(){
         for(const name in usedCues) clip(name,-2)
@@ -251,14 +269,41 @@ CooShell {
             if(b.submerged && !before?.submerged) splash=Math.max(splash,b.y-peaks[i])
         }
         if(splash>=0) cue(splash>70?"splashBig":splash>26?"splash":"splashSmall")
+        if(a && f.stats.waterHits>a.stats.waterHits) cue("plop")
         if(died) cue("cry")
+        else if(a && f.pigeons.some((b,i)=>b.hp<a.pigeons[i]?.hp)) cue("pain"+(1+Math.floor(Math.random()*3)))
+        if(a && f.pigeons.some((b,i)=>b.alive && !b.grounded && !b.inRocket && b.y-peaks[i]>=42 && a.pigeons[i].y-peaks[i]<42))cue("fall")
         if(!a || !sounds) return
         const s=f.stats, old=a.stats, p=f.pigeons[s.activePigeon], q=a.pigeons[s.activePigeon]
-        if(s.shotgunShots>old.shotgunShots) cue("shotgun")
-        else if(f.blasts.length>a.blasts.length) cue("blast")
-        else if(f.projectiles.length>a.projectiles.length && !a.projectiles.length && f.projectiles[0].wep!==5) cue("fire")
-        else if(s.pecking && f.tick-lastPeck>=6){cue("peck");lastPeck=f.tick}
-        else if(s.hookX!==old.hookX) cue(s.hookX>=0?"hook":"release")
+        // A direct hit can spawn and consume the projectile between displayed frames.
+        if(s.fireCount>old.fireCount){
+            switch(s.firedWeapon){
+            case 0: cue("fire"); break
+            case 9: cue(s.slapHit ? "slap" : "missSlap"); break
+            case 10: cue("mortarFire"); break
+            case 1: case 3: cue("throwBird"); break
+            case 2: cue("shotgun"); reloadTimer.restart(); break
+            }
+        }
+        // Crossed tick thresholds survive skipped snapshots without stacking late beeps.
+        if(f.mines?.some(m=>m.triggered && [50,40,31,23,16,10,6,3].some(
+                n=>m.fuse<=n && m.fuse+f.tick-a.tick>n))) cue("mineBeep")
+        if(s.hookX>=0 && old.hookX<0){cue("rope");attachTimer.restart()}
+        if(s.hookX<0 && old.hookX>=0){clip("rope",-2);cue("release")}
+        // Give every cluster fragment a separate mixer voice.
+        const impacts=new Set()
+        for(const blast of f.blasts){
+            const [, , radius, ttl, duration, kind, , clusterShell]=blast
+            if(duration-ttl>=f.tick-a.tick) continue
+            if(clusterShell) impacts.add("clusterBlast")
+            else if(kind===2) impacts.add("mineBlast")
+            else if(kind===3 && radius===11) cue("smallBang")
+            else if(kind===0) impacts.add(radius===64?"mortarBlast":"pooBlast")
+            else if(kind===1) impacts.add("grenadeBlast")
+            else if(kind!==3 || radius!==8) impacts.add("blast")
+        }
+        impacts.forEach(name=>cue(name))
+        if(s.pecking && f.tick-lastPeck>=6){cue("peck");lastPeck=f.tick}
         else if(s.weapon!==old.weapon && s.phase===0 && s.activePigeon===old.activePigeon) cue("select")
         else if(p && q && p.flaps<q.flaps) cue("flap")
         else if(f.pigeons.some((b,i)=>b.landedAt!==a.pigeons[i]?.landedAt)) cue("land")
@@ -297,7 +342,7 @@ CooShell {
             if (k===Qt.Key_Escape || k===Qt.Key_P || k===Qt.Key_H) paused=false
             return true
         }
-        if((targeting || targetSlot===5) && down && k===Qt.Key_Escape){ choose(0); return true }
+        if(down && k===Qt.Key_Escape){ clearKeys(); guide=false; paused=true; return true }
         if((targeting || targetSlot===5) && down && k===Qt.Key_R){ reverseDrop=!reverseDrop; return true }
         if(down && k>=Qt.Key_1 && k<=Qt.Key_9) { choose(k-Qt.Key_1); return true }
         if(down && (k===Qt.Key_H || k===Qt.Key_Question)) {guide=true; paused=true; return true}
@@ -598,7 +643,8 @@ CooShell {
             }
 
             Surf {
-                visible: root.curEnv===0
+                stopped:root.paused || !root.activeNow
+                visible: root.curEnv===0 && root.screen==="play"
                 margin: Math.max(0, (screenBox.width/screenBox.baseK - root.rw)/2)+16
                 x: -margin
                 y:root.waterLine-6
@@ -659,6 +705,7 @@ CooShell {
                 model:root.fr?.mines?.length||0
                 Item {
                     id:mine
+                    scale:1.3
                     readonly property var dataMine:root.fr?.mines?.[index]
                     x:dataMine?.x||0;y:dataMine?.y||0
                     visible:!!dataMine
@@ -684,6 +731,19 @@ CooShell {
                 model: root.fr && root.fr.pigeons ? root.fr.pigeons.length : 0
                 Item {
                     readonly property var entry: root.fr?.pigeons?.[index] || ({x:0,y:0,dir:1})
+                    id:birdDelegate
+                    property real fallOffset:0
+                    readonly property bool belowStreet:root.curEnv!==0 && !entry.alive && entry.y>=root.rh
+                    onBelowStreetChanged: {
+                        if(belowStreet) fallOut.restart()
+                        else {fallOut.stop(); fallOffset=0}
+                    }
+                    NumberAnimation {
+                        id:fallOut;target:birdDelegate;property:"fallOffset";from:0
+                        to:Math.max(45,terrainCanvas.height-root.rh+45)
+                        duration:Math.min(850,120+2*(terrainCanvas.height-root.rh))
+                        easing.type:Easing.InQuad;paused:running && root.paused
+                    }
                     property int previousHp: -1
                     readonly property int hp: entry.hp ?? -1
                     onHpChanged: {
@@ -702,15 +762,15 @@ CooShell {
                             NumberAnimation {target:damage;property:"opacity";from:1;to:0;duration:900;easing.type:Easing.InCubic}
                         }
                     }
-                    visible: (entry.alive && !entry.inRocket) || floatUp.running
+                    visible: (entry.alive && !entry.inRocket) || fallOut.running || floatUp.running
                     x: entry.x - root.pigeonSpriteSize * 0.5
-                    y: entry.y - root.pigeonSpriteSize * (244.0 / 256.0)
+                    y: entry.y + fallOffset - root.pigeonSpriteSize * (244.0 / 256.0)
                     width: root.pigeonSpriteSize
                     height: root.pigeonSpriteSize
 
                     BirdPose {
                         anchors.fill:parent
-                        visible: !!entry.alive && !entry.inRocket
+                        visible: (!!entry.alive && !entry.inRocket) || fallOut.running
                         bird:entry; slot:index; tick:root.fr?.tick || 0
                         waiting:root.st.activePigeon!==index
                         tool: index===root.st.activePigeon && root.st.phase===0 ? root.selected : -1
@@ -742,11 +802,24 @@ CooShell {
                 }
             }
             Repeater {
+                model:root.smoke.length
+                Rectangle {
+                    readonly property var puff:root.smoke[index]
+                    readonly property real age:Math.max(0,(root.fr?.tick||0)-(puff?.tick||0))
+                    width:3+age*0.68; height:width; radius:width/2
+                    x:(puff?.x||0)-radius
+                    y:(puff?.y||0)-radius-age*0.45
+                    color:"#e7e6df";opacity:Math.max(0,0.32-age*0.032)
+                }
+            }
+            Repeater {
                 model:root.fr?.projectiles?.length || 0
                 Item {
                     readonly property var shot:root.fr?.projectiles?.[index]
                     visible:!!shot && shot.wep!==6
                     x:shot?.x||0; y:shot?.y||0
+                    Behavior on x {enabled:!!shot && shot.age>1 && !root.paused; NumberAnimation {duration:26}}
+                    Behavior on y {enabled:!!shot && shot.age>1 && !root.paused; NumberAnimation {duration:26}}
                     readonly property bool dropping:shot?.wep===0 || shot?.wep===5 || shot?.wep===10
                     Image {
                         id: thrown

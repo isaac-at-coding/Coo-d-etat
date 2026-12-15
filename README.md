@@ -2,7 +2,7 @@
 
 A turn-based artillery game for Logos Basecamp. Lead a flock of pigeons against the computer across destructible islands, canyons and rooftops.
 
-## Play the beta
+## Play the beta on Apple Silicon Macs
 
 1. In Basecamp, open **Package Manager** and choose **Manage Repositories**.
 2. Add this link as a new repository:
@@ -12,7 +12,9 @@ A turn-based artillery game for Logos Basecamp. Lead a flock of pigeons against 
    ```
 
 3. Go back to the package list, choose **Reload**, and install **Coo d’État**. It needs **Coo d’État Core** and **Delivery Module** (0.3.3 or newer, from the Logos Official list). Install those too if Basecamp does not add them for you. The first install can be about 450 MB, nearly all of it Logos modules.
-4. Open **Coo d’État** from the sidebar and choose **Practice**.
+4. Open **Coo d’État** from the sidebar and choose **Practice** for a solo match. You can also share a keyboard or invite a friend over Logos Delivery.
+
+For updates, reload the package list and update both Core and the game. Restart Basecamp afterwards.
 
 ### Or install from files
 

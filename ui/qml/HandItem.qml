@@ -5,6 +5,7 @@ Item {
     required property int kind
     property bool dark:false
     property bool raised:false
+    property bool iconOnly:false
     property real recoil:0
     property real follow:0
     readonly property bool lob:kind===1 || kind===3
@@ -30,6 +31,7 @@ Item {
     }
     Item {
         x:prop.lob?0:-(prop.tube?4.5:6)*prop.recoil
+        visible:!prop.iconOnly
         rotation: prop.lob ? (prop.raised?-25:0)-prop.follow*48 : 0
         Behavior on rotation { NumberAnimation {duration:115;easing.type:Easing.OutQuad} }
         Image {

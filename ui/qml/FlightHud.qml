@@ -270,7 +270,13 @@ Item {
                         anchors.fill:parent; anchors.margins:2; radius:10
                         color:parent.picked?"#f6b137":hit.containsMouse?"#416884":"#254560"
                         border.color:parent.picked?"#fff1a9":"#50718b"
-                        Loader {active:index===5 || index>=7;anchors.centerIn:parent;width:parent.width*.76;height:width;sourceComponent:ToolIcon {slot:index} }
+                        Loader {
+                            active:index===0
+                            anchors.centerIn:parent
+                            rotation:-32;scale:parent.width/36
+                            sourceComponent:Item {HandItem {kind:0;x:-7;iconOnly:true}}
+                        }
+                        Loader {active:index===5 || (index>=7 && index<=9);anchors.centerIn:parent;width:parent.width*.76;height:width;sourceComponent:ToolIcon {slot:index} }
                         Image { anchors.centerIn:parent; width:parent.width*.73; height:width; mipmap:true; source:modelData.icon }
                         Text { x:3; y:1; text:index===9?"X":index===10?"B":index+1; font.pixelSize:11; font.bold:true; color:"white"; style:Text.Outline;styleColor:"#102739" }
                         Text { anchors.right:parent.right;anchors.bottom:parent.bottom;anchors.margins:3
@@ -316,7 +322,7 @@ Item {
                 Text {text:game.guide?"Quick guide":game.networkDuel?"Online match":"Paused";font.pixelSize:25;font.bold:true;color:"#fff6d9"}
                 Text {visible:game.networkDuel;text:"The turn timer keeps running online.";color:hud.gold;font.pixelSize:15}
                 Repeater {
-                    model:game.guide?["Walk|A / D   or   ← / →","Aim|W / S   or   ↑ / ↓","Flap|Z   or   Enter","Choose item|1–9   or   click","Cycle   /   fuse|Q   /   F","Charge and release|Space","Hook|8   •   Space attach / release","Reel   /   swing|W S   /   A D","Peck|9   •   hold Space","Wing Slap|X   •   Space","Fowlitzer|B   •   crate only, fires backwards","Mine|5   •   one per turn","Pan   /   zoom|Drag   /   scroll","Overview   /   follow|0   /   C",game.networkDuel?"Menu   /   leave|P   /   Esc":"Pause   /   give up|P   /   Esc"]:[]
+                    model:game.guide?["Walk|A / D   or   ← / →","Aim|W / S   or   ↑ / ↓","Flap|Z   or   Enter","Choose item|1–9   or   click","Cycle   /   fuse|Q   /   F","Charge and release|Space","Hook|8   •   Space attach / release","Reel   /   swing|W S   /   A D","Peck|9   •   hold Space","Wing Slap|X   •   Space","Fowlitzer|B   •   crate only, fires backwards","Mine|5   •   one per turn","Pan   /   zoom|Drag   /   scroll","Overview   /   follow|0   /   C","Pause menu|P   /   Esc"]:[]
                     Item {
                         required property string modelData
                         width:sheet.width; height:16
@@ -324,10 +330,17 @@ Item {
                         Text { anchors.right:parent.right; text:modelData.split("|")[1]; color:hud.gold;font.bold:true;font.pixelSize:14 }
                     }
                 }
-                Rectangle {
-                    width:parent.width; height:38; radius:19; color:hud.gold
-                    Text { anchors.centerIn:parent; text:"Resume";color:hud.navy;font.bold:true }
-                    MouseArea {anchors.fill:parent;cursorShape:Qt.PointingHandCursor;onClicked:game.paused=false}
+                MenuAction {
+                    width:parent.width
+                    primary:true
+                    label:"Resume"
+                    onTapped:game.paused=false
+                }
+                MenuAction {
+                    visible:!game.guide
+                    width:parent.width
+                    label:"Surrender"
+                    onTapped:{game.paused=false;game.giveUp()}
                 }
             }
         }

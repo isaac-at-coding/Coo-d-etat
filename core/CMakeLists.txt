@@ -63,8 +63,10 @@ target_link_libraries(${MODULE_NAME}_module_plugin PRIVATE ${SODIUM_LIBRARY})
 find_package(CURL REQUIRED)
 target_link_libraries(${MODULE_NAME}_module_plugin PRIVATE CURL::libcurl)
 
-# The beta is single player: host, join and pass & play are refused by the core.
-target_compile_definitions(${MODULE_NAME}_module_plugin PRIVATE COO_SOLO)
+option(COO_SOLO "Restrict to AI matches" OFF)
+if(COO_SOLO)
+    target_compile_definitions(${MODULE_NAME}_module_plugin PRIVATE COO_SOLO)
+endif()
 
 # Views can't play sound in Basecamp, so the core does (macOS only so far).
 if(APPLE)

@@ -16,13 +16,27 @@ int main(){
         Params p;p.env=env;p.playerPigeons=p.enemyPigeons=i%6+1;
         CooDEtatGame g(seed,p), copy(seed,p);
         assert(g.stateHash32()==copy.stateHash32());
-        int gaps=0;
+        int gaps=0, links=0;
         for(auto d:g.districts()){
             if(d[1]>=kW-kEdgeMargin)continue;
+            bool linked=false;
+            for(auto b:g.blocks()) if(b[4]==10 && b[0]==d[1]) {
+                linked=true;
+                assert(g.solid(b[0]+b[2]/2,b[1]));
+            }
+            if(linked){++links;continue;}
             ++gaps;
-            for(int y=0;y<kH;y++)if(y>170)assert(!g.solid(d[1]+3,y));
+            for(int y=0;y<kH;y++){
+                int x=d[1]+3;
+                if(!g.solid(x,y)) continue;
+                bool crane=false;
+                for(auto b:g.blocks()) if(b[4]==2 && x>=b[0] && x<b[0]+b[2] &&
+                    y>=b[1] && y<b[1]+b[3]) crane=true;
+                assert(crane);
+            }
         }
-        assert(gaps>=3 && !g.blocks().empty());
+        if(env==1) assert(gaps>=3 && g.blocks().empty());
+        else assert(links>=3 && gaps>=1);
         for(auto& b:g.pigeons()){
             int x=b.x/kFp,y=b.y/kFp;
             assert(g.solid(x,y+1));
@@ -49,7 +63,7 @@ int main(){
             while(g.turnsPlayed()<=next) advance(g,g.tick()+1);
         }
         advance(g,kSuddenTick-1);
-        assert(g.waterY()==kWaterY && !g.edge());
+        assert(g.waterY()==(env==0?kWaterY:kH) && !g.edge());
         for(auto& b:g.pigeons()) assert(b.alive && b.hp==100);
         advance(g,kSuddenTick);
         if(env==0){

@@ -18,7 +18,7 @@ int main() {
         p.env=env;
         CooDEtatGame g(std::string(64,'2'),p);
         auto& b=const_cast<Pigeon&>(g.pigeons().back());
-        b.x=8*kFp; b.y=(kWaterY-1)*kFp; b.grounded=false; b.vy=kFp;
+        b.x=8*kFp; b.y=(g.waterY()-1)*kFp; b.grounded=false; b.vy=kFp;
         assert(g.step(0,{}).empty());
         assert(!b.alive && b.submerged==(env==0));
     }

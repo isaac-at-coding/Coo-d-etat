@@ -113,6 +113,7 @@ struct Pigeon {
     bool flapped=false, launched=false, swinging=false;
     bool burst=false;
     int32_t landedAt = -100;
+    int tumble = 0;
     int16_t landingAngle = 0;
     bool submerged = false;
     int16_t hp = 100;
@@ -151,6 +152,7 @@ struct Supply {
 };
 
 struct Mine {
+    int crateRecipient=-1;
     int placedTurn=-1;
     int32_t x = 0;
     int32_t y = 0;
@@ -187,6 +189,7 @@ struct Blast {
     int16_t maxTtl = 24;
     BlastKind kind = BlastKind::Poozooka;
     bool white=false;
+    bool clusterShell=false;
 };
 
 class CooDEtatGame : public gk::Game {
@@ -220,7 +223,7 @@ public:
     int charge() const { return charge_; }
     bool charging() const { return charging_; }
     Weapon activeWeapon() const { return weapon_; }
-    int grenadeFuseSec() const { return fuseSec_; }
+    int grenadeFuseSec() const { return fuseSec_ + (weapon_ == Weapon::Grenade ? 1 : 0); }
     int weaponAmmo(int team, Weapon w) const;
     int clusterAmmo(int team) const { return weaponAmmo(team, Weapon::Cluster); }
     int hookX() const { return hookX_; }
@@ -230,6 +233,11 @@ public:
     bool secondShot() const {return secondShot_;}
     int peckLeft() const {return (peckBudget_+kFp-1)/kFp;}
     bool pecking() const { return pecking_; }
+    int forecastImpact(Projectile shot) const;
+    int waterHits() const { return waterHits_; }
+    bool slapHit() const { return lastSlapHit_; }
+    int fireCount() const { return fireCount_; }
+    int firedWeapon() const { return firedWeapon_; }
     int shotgunShots() const { return shotgunShots_; }
     int shotsLeft() const { return shotsLeft_; }
     int turnsPlayed() const { return turnsPlayed_; }
@@ -325,6 +333,9 @@ private:
 
     Weapon weapon_ = Weapon::Poozooka;
     int fuseSec_ = 3;
+    int waterHits_=0;
+    bool lastSlapHit_ = false;
+    int fireCount_=0, firedWeapon_=-1;
     int shotgunShots_ = 0;
     int shotsLeft_ = 1;
     bool charging_ = false;

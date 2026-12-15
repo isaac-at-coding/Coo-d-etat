@@ -32,9 +32,9 @@ int main(){
         }
         if(reward==3){
             auto& m=const_cast<Mine&>(g.mines().back());
-            assert(m.triggered && m.fuse==44);
+            assert(m.triggered && m.fuse==50);
             m.x=5*kFp;m.y=10*kFp;m.fuse=1;
-            assert(g.step(0,{}).empty() && g.phase()==Phase::Retreat);
+            assert(g.step(0,{}).empty() && g.phase()==Phase::Turn);
         }
     }
     p.crates=false;

@@ -4,8 +4,8 @@ base=Path('.build/bc')
 lgx=next(Path('/nix/store').glob('4b8gig*/bin/lgx'))
 import sys
 solo='--solo' in sys.argv
-variant='darwin-arm64' if solo else 'darwin-arm64-dev'
-out=Path('Basecamp-Solo' if solo else 'Basecamp-dev')
+variant='darwin-arm64' if solo or '--release' in sys.argv else 'darwin-arm64-dev'
+out=Path('Basecamp-Beta') if '--release' in sys.argv else Path('Basecamp-Solo' if solo else 'Basecamp-dev')
 out.mkdir(exist_ok=True)
 for src in ['core','ui']:
  with tempfile.TemporaryDirectory() as td:
@@ -25,7 +25,7 @@ for src in ['core','ui']:
   options=['--icon',str(src/'icon.png')]
   if src.name=='core':
    main='coo_d_etat_core_plugin.dylib'
-   shutil.copy2((base/'solo' if solo else base)/main,files/main)
+   shutil.copy2((base/'solo' if solo else base/'beta' if '--release' in sys.argv else base)/main,files/main)
    options+=['--main',main]
    lidl=d/'assets/lidl'
    lidl.mkdir(parents=True)
@@ -34,7 +34,7 @@ for src in ['core','ui']:
     shutil.copy2(next(Path('/nix/store').glob('jhpl*/share/logos/'+n+'.lidl')),lidl)
   else:
    options+=['--view',m['view']]
-   for folder in ['assets','qml']:
+   for folder in ['qml']:
     shutil.copytree(src/folder,files/folder,ignore=shutil.ignore_patterns('*.bak','.DS_Store','GameShell.qml'))
    (files/'qml/qmldir').write_text('module com.logos.module.coo_d_etat\n')
    for f in ['metadata.json','icon.png']:shutil.copy2(src/f,files/f)
