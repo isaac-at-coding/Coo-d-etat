@@ -63,7 +63,7 @@ Item {
                 minimumPixelSize: 13
                 elide: Text.ElideRight
                 style: Text.Outline
-                styleColor:color
+                styleColor: Qt.rgba(color.r, color.g, color.b, index===1 ? 0.38 : 0.46)
             }
         }
     }

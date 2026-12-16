@@ -1,6 +1,6 @@
 # Coo d’État
 
-A turn-based artillery game for Logos Basecamp. Lead a flock of pigeons against the computer across destructible islands, canyons and rooftops.
+A turn-based artillery game for Logos Basecamp. Lead a flock of pigeons across destructible islands, canyons and rooftops. Play against the computer, share a keyboard or invite a friend over Logos Delivery.
 
 ## Play the beta on Apple Silicon Macs
 
@@ -16,9 +16,15 @@ A turn-based artillery game for Logos Basecamp. Lead a flock of pigeons against 
 
 For updates, reload the package list and update both Core and the game. Restart Basecamp afterwards.
 
+### Playing with a friend
+
+Both players should update both packages to **0.7.7** and create a fresh invite. The sudden death rules have changed since the previous public beta. On islands, the sea now rises between turns only, after movement and impacts have finished.
+
+Private matches use Logos Delivery and do not award RLN membership. If the connection drops, leave the match open while the game tries to reconnect. Recovery has been tested with simulated network interruptions. Live connections can still drop.
+
 ### Or install from files
 
-1. Download both LGX packages from [Releases](../../releases).
+1. Download both LGX packages from [Releases](https://github.com/isaac-at-coding/Coo-d-etat/releases).
 2. Install **Delivery Module** from the Logos Official list, if you do not have it already.
 3. Choose **Install Local Package** and install `coo_d_etat_core.lgx`, then `coo_d_etat.lgx`.
 
@@ -28,7 +34,7 @@ If the game's icon shows a red ✕, Delivery Module is missing. Install it, then
 
 Basecamp warns that the packages are unsigned and asks you to confirm each install. That is expected for this beta.
 
-The beta targets Apple Silicon Macs and uses unsigned LGX test packages. Live RLN claims are unverified.
+Live RLN claims are unverified.
 
 Music and sound effects play on macOS. Use the ♫ and SFX buttons at the top right to turn them off.
 
@@ -42,7 +48,7 @@ Music and sound effects play on macOS. Use the ♫ and SFX buttons at the top ri
 | Charge and fire | Space |
 | Choose an item | 1–9 or click |
 | Guide | H |
-| Pause | P |
+| Pause | P or Esc |
 
 ## Build from source
 
