@@ -1,0 +1,24 @@
+name: Publish Mac 0.7.7
+on:
+  push:
+    branches: [publish-mac-077]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify both packages and publish the Mac beta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          cd dist
+          sha256sum -c <<'SUMS'
+          2454595c368ecdc8e6b5f53403c5184757d0a1752e003670bf04e054dd8689c0  coo_d_etat.lgx
+          6e430136ae5f32eb4b3e081a44a9eaf50271144b47d3d80fc8933974b27f19d0  coo_d_etat_core.lgx
+          SUMS
+          gh release create v0.7.7-beta coo_d_etat_core.lgx coo_d_etat.lgx --repo "$GITHUB_REPOSITORY" --target ff30e8f7417b75007a7d94194b2817cee9820d4d --prerelease --title 'Coo d’État 0.7.7 beta · Apple Silicon' --notes-file ../mac077.md
