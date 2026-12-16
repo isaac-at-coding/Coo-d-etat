@@ -12,6 +12,9 @@ Rectangle {
     property int weather:0
     property int row:0
     property int mode:0
+    // Online matches start at 45 s a turn (the rival waits through each one); 20 s stays the default elsewhere.
+    property bool timeChosen:false
+    onModeChanged:{if(!timeChosen)timeIndex=mode===2?4:2}
     readonly property bool offline:typeof logos==="undefined" || typeof logos.clip==="function"
     readonly property bool soloBuild:false
     readonly property var modes:soloBuild?["Single player  •  vs AI"]:offline?["AI","Pass & play"]:["AI","Pass & play","Host","Join"]
@@ -25,7 +28,7 @@ Rectangle {
         row=i
         switch(i){
         case 0: birds=Math.min(6,Math.max(1,birds+d));break
-        case 1: timeIndex=Math.min(seconds.length-1,Math.max(0,timeIndex+d));break
+        case 1: timeIndex=Math.min(seconds.length-1,Math.max(0,timeIndex+d));timeChosen=true;break
         case 2: terrain=(terrain+maps.length+d)%maps.length;break
         case 5: weather=1-weather;break
         case 3: windy=!windy;break
@@ -116,7 +119,7 @@ Rectangle {
         }
         Text {x:30;y:setup.joining?192:465;width:setup.joining?400:290;wrapMode:Text.Wrap;color:"#bcd8ea";font.pixelSize:14
             text:setup.joining?"Join an unranked match on Logos Delivery. The host chooses the rules.":setup.mode===2?"Invite a friend through Logos Delivery. Unranked, no RLN claim.":setup.mode===1?"Two players, one keyboard. Swap when the flock changes.":setup.weather===1?"Lightning hits every 10s. Avoid the flash zone and nearby mines.":setup.custom?"Custom rules use Practice. No RLN claim.":setup.training?"Unranked match against the AI. No RLN claim.":"Standard rules against the AI. RLN claims require a live connection."}
-        Chip {visible:!setup.joining;x:338;y:465;width:92;label:"Reset";onTapped:{setup.weather=0;setup.birds=4;setup.timeIndex=2;setup.terrain=0;setup.windy=setup.supplies=true}}
+        Chip {visible:!setup.joining;x:338;y:465;width:92;label:"Reset";onTapped:{setup.weather=0;setup.birds=4;setup.timeChosen=false;setup.timeIndex=setup.mode===2?4:2;setup.terrain=0;setup.windy=setup.supplies=true}}
         MenuAction {x:25;y:setup.joining?248:528;width:410;height:53;primary:true;label:setup.mode===1?"Start pass & play":setup.mode===2?"Create invite":setup.joining?"Join match":setup.custom||setup.training?"Start practice":"Play";onTapped:setup.go()}
     }
 }

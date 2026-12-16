@@ -22,7 +22,7 @@ namespace duel {
 constexpr const char* kGame = "coo-d-etat";
 constexpr size_t kMaxKeys = 4096;      // inputs in one part
 constexpr size_t kPartBytes = 3000;    // send a part before its body nears gk::mp's 4 KiB
-constexpr int kShowPerFrame = 3;       // the rival's turn plays back at up to 3x
+constexpr int kCatchUpPerFrame = 3;    // more than one part waiting (after a restart): catch up at 3x
 constexpr int kInviteBytes = 5;        // settings, then the 32-byte room id
 
 inline bool finished(const CooDEtatGame& g) { return g.over() || g.phase() == Phase::VictoryDigest; }
@@ -226,8 +226,9 @@ class Duel {
         if (p.seat() != side) { fault = "This match already has two players."; return ""; }
 
         auto* rules = static_cast<const duel::Rules*>(r.game());
-        // The rival's turns, played back a few inputs a frame.
-        int budget = duel::kShowPerFrame;
+        // The rival's turn plays back at its own speed, one input a frame; only a backlog of more than one
+        // part (after a restart, say) is caught up faster.
+        int budget = rules->parts.size() > shown + 1 ? duel::kCatchUpPerFrame : 1;
         while (budget > 0 && shown < rules->parts.size() && pending.empty()) {
             const auto& keys = rules->parts[shown].second;
             while (budget > 0 && consumed < keys.size() && fault.empty()) { advance(keys[consumed++]); budget--; }
