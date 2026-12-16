@@ -54,7 +54,7 @@ setup_sessions() {
       ctl $s install "$x" -y >/dev/null || { echo "install failed: $x"; exit 1; }
     done
     load_modules $s
-    call $s state >/dev/null   # starts the Delivery node
+    call $s state >/dev/null 2>&1 || true   # the probe starts its Delivery node here (a game core: with its first match)
   done
   both_up() { node_up a && node_up b; }
   wait_for "both Delivery nodes up" $T both_up
