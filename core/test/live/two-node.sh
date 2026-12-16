@@ -5,12 +5,13 @@
 # usage: PROBE_LGX=coo_d_etat_core.lgx DEPS=... LOGOSCTL=... TURNS=2 core/test/live/two-node.sh
 set -euo pipefail
 export M=coo_d_etat_core
+export COO_DUEL_DEADLINE_MS=${COO_DUEL_DEADLINE_MS:-1200000}   # frames here are ~1/s, not 30/s
 source "$(dirname "$0")/lib.sh"
 M=coo_d_etat_core
 node_up() { true; }   # the core starts its Delivery node with the first match
 setup_sessions
 TURNS=${TURNS:-2}
-A=$(call a newGame 'str:{"practice":true,"duel":"host","setup":{"teamSize":2,"turnSeconds":15}}')
+A=$(call a newGame 'str:{"practice":true,"duel":"host","setup":{"teamSize":2,"turnSeconds":10}}')
 ID=$(echo "$A" | field gameId); INV=$(echo "$A" | field invite)
 log "A hosts $ID, invite ${INV:0:12}…(${#INV})"
 B=$(call b newGame "str:{\"practice\":true,\"duel\":\"join\",\"invite\":\"$INV\"}")
@@ -43,6 +44,8 @@ while time.time() - t0 < 1800:
             if st.get("turns") is not None and (s, st.get("turns")) not in seen: seen[(s, st.get("turns"))] = time.time() - t0
     ta, tb = f["a"].get("stats", {}).get("turns", 0), f["b"].get("stats", {}).get("turns", 0)
     if f["a"].get("closed") or f["b"].get("closed"): print("FAIL closed"); sys.exit(1)
+    if f["a"].get("over") and f["b"].get("over"):
+        print(f"FAIL: the match ended early (A won {f['a'].get('won')}, B won {f['b'].get('won')}, why {f['a'].get('why')!r})"); sys.exit(1)
     if ta >= 2 * turns and tb >= 2 * turns and not f["a"].get("waiting") and not f["b"].get("waiting"):
         print(f"OK: both at turn {ta}/{tb}, ticks {f['a'].get('tick')}/{f['b'].get('tick')}")
         for n in range(1, ta + 1):

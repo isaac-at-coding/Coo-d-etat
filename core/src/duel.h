@@ -6,6 +6,7 @@
 #include <sys/stat.h>
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <fstream>
 #include <mutex>
 
@@ -198,7 +199,11 @@ class Duel {
         return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
     }
     // Deadline for a turn: watching the last one back, playing this one, and room for a slow network.
-    int64_t deadlineMs() const { return 180000 + 2000LL * params_.turnSeconds; }
+    // COO_DUEL_DEADLINE_MS overrides it for tests that drive frames slowly (the live script).
+    int64_t deadlineMs() const {
+        if (const char* v = std::getenv("COO_DUEL_DEADLINE_MS")) { const long long ms = std::atoll(v); if (ms >= 10000) return ms; }
+        return 180000 + 2000LL * params_.turnSeconds;
+    }
 
     // Everything the network side needs, under the player's lock. Returns the waiting text.
     std::string sync(gk::mp::Player& p, int input) {
