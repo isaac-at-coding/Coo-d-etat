@@ -1,11 +1,56 @@
 {
   "schemaVersion": 2,
   "repositoryName": "coo-d-etat",
-  "generatedAt": "2026-12-15T12:58:19Z",
+  "generatedAt": "2026-12-16T13:14:30Z",
   "packages": [
     {
       "name": "coo_d_etat_core",
       "versions": [
+        {
+          "releasedAt": "2026-12-16T13:14:08Z",
+          "publisherRef": "v0.7.7-beta",
+          "url": "https://github.com/isaac-at-coding/Coo-d-etat/releases/download/v0.7.7-beta/coo_d_etat_core.lgx",
+          "size": 747166,
+          "sha256": "6e430136ae5f32eb4b3e081a44a9eaf50271144b47d3d80fc8933974b27f19d0",
+          "rootHash": "08ced048ea9d91b2486681a97be270070bff6f725fcc03fc598ff4c16e3a69ae",
+          "manifest": {
+            "author": "",
+            "category": "games",
+            "dependencies": [
+              {
+                "name": "delivery_module",
+                "version": ">=0.3.3"
+              }
+            ],
+            "description": "GameKit rules and replay verification for Coo d’État.",
+            "display_name": "Coo d’État Core",
+            "hashes": {
+              "assets": "df6c9a73e117980b7a2c6cdb6023bdc66a95669acecd69bfc8773026e3e95072",
+              "root": "08ced048ea9d91b2486681a97be270070bff6f725fcc03fc598ff4c16e3a69ae",
+              "variants": "5116aacd71f5ddb2e763db8f8b9a64187cc9c477730338b77793dc0a46839986",
+              "variants/darwin-arm64": "c93cc8d0602e523b754dde66e24eed1cbcfcbe5c2f6afbb1b8041bcbeb82ec49"
+            },
+            "icon": "assets/icon.png",
+            "main": {
+              "darwin-arm64": "coo_d_etat_core_plugin.dylib"
+            },
+            "manifestVersion": "0.6.0",
+            "name": "coo_d_etat_core",
+            "optional_dependencies": [
+              "rln_module"
+            ],
+            "type": "core",
+            "version": "0.7.7"
+          },
+          "icon": {
+            "path": "b08db14824cdf6bee99f41ef8d834fa143b8a9a82ce7dfc50c8858011119bad2.png",
+            "sha256": "b08db14824cdf6bee99f41ef8d834fa143b8a9a82ce7dfc50c8858011119bad2",
+            "size": 98656
+          },
+          "urls": [
+            "https://github.com/isaac-at-coding/Coo-d-etat/releases/download/v0.7.7-beta/coo_d_etat_core.lgx"
+          ]
+        },
         {
           "releasedAt": "2026-12-15T12:58:19Z",
           "publisherRef": "v0.7.5-beta",
@@ -101,6 +146,44 @@
     {
       "name": "coo_d_etat",
       "versions": [
+        {
+          "releasedAt": "2026-12-16T13:14:08Z",
+          "publisherRef": "v0.7.7-beta",
+          "url": "https://github.com/isaac-at-coding/Coo-d-etat/releases/download/v0.7.7-beta/coo_d_etat.lgx",
+          "size": 19081202,
+          "sha256": "2454595c368ecdc8e6b5f53403c5184757d0a1752e003670bf04e054dd8689c0",
+          "rootHash": "786fa34a43d1e38198f7684ab5dd605875e5745a1f831f1444c337d835447bde",
+          "manifest": {
+            "author": "",
+            "category": "games",
+            "dependencies": [
+              "coo_d_etat_core"
+            ],
+            "description": "Battle the computer, share a keyboard or invite a friend over Logos Delivery.",
+            "display_name": "Coo d’État",
+            "hashes": {
+              "assets": "51673ee6a12c5eebfefaf9019b2778aec97441f220815c816313a9c4a4e7358d",
+              "root": "786fa34a43d1e38198f7684ab5dd605875e5745a1f831f1444c337d835447bde",
+              "variants": "043b3e94f99d98d39f36782c18e124374cb932ecf272c67112359dedc0116e53",
+              "variants/darwin-arm64": "c9123ea2b6b29c48d081b3914d82187df4ca8c6e18c1f6ee6d8ca1e405420b41"
+            },
+            "icon": "assets/icon.png",
+            "main": {},
+            "manifestVersion": "0.6.0",
+            "name": "coo_d_etat",
+            "type": "ui_qml",
+            "version": "0.7.7",
+            "view": "qml/Main.qml"
+          },
+          "icon": {
+            "path": "b08db14824cdf6bee99f41ef8d834fa143b8a9a82ce7dfc50c8858011119bad2.png",
+            "sha256": "b08db14824cdf6bee99f41ef8d834fa143b8a9a82ce7dfc50c8858011119bad2",
+            "size": 98656
+          },
+          "urls": [
+            "https://github.com/isaac-at-coding/Coo-d-etat/releases/download/v0.7.7-beta/coo_d_etat.lgx"
+          ]
+        },
         {
           "releasedAt": "2026-12-15T12:58:19Z",
           "publisherRef": "v0.7.5-beta",
