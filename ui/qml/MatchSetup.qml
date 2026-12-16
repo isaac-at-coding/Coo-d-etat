@@ -34,7 +34,7 @@ Rectangle {
     }
     function go(){
         if(soloBuild) mode=0
-        if(joining && code.text.trim().length!==42){code.forceActiveFocus();return}
+        if(joining && code.text.trim().length!==74){code.forceActiveFocus();return}
         launch(training||custom||mode!==0,custom?{teamSize:birds,turnSeconds:seconds[timeIndex],wind:windy,crates:supplies,weather:weather,env:terrain-1}:null,["","local","host","join"][mode],code.text.trim())
     }
     function key(k){
@@ -81,7 +81,7 @@ Rectangle {
             visible:setup.joining;x:23;y:126;width:414;height:48;radius:11;color:"#f4f7fb"
             TextInput {
                 id:code;anchors.fill:parent;anchors.margins:12;verticalAlignment:TextInput.AlignVCenter
-                color:"#122c47";font.pixelSize:15;clip:true;selectByMouse:true;maximumLength:64
+                color:"#122c47";font.pixelSize:15;clip:true;selectByMouse:true;maximumLength:80
                 onAccepted:setup.go()
                 Text {visible:!code.text;text:"Paste your match invite";color:"#557083";anchors.verticalCenter:parent.verticalCenter}
             }

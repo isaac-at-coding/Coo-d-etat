@@ -52,7 +52,11 @@ logos_module(
         gk/claimer.h
         gk/rln_claim.h
         gk/rln_claim.cpp
-    INCLUDE_DIRS src gk
+        mp/mp.h
+        mp/mp.cpp
+        mp/mp_delivery.h
+        mp/mp_delivery.cpp
+    INCLUDE_DIRS src gk mp
 )
 
 find_path(SODIUM_INCLUDE_DIR sodium.h REQUIRED)
@@ -68,11 +72,14 @@ if(COO_SOLO)
     target_compile_definitions(${MODULE_NAME}_module_plugin PRIVATE COO_SOLO)
 endif()
 
-# Views can't play sound in Basecamp, so the core does (macOS only so far).
+# Views can't play sound in Basecamp, so the core does (macOS: AVFoundation, Linux: miniaudio).
 if(APPLE)
     enable_language(OBJCXX)
     target_sources(${MODULE_NAME}_module_plugin PRIVATE src/sound.mm)
     target_link_libraries(${MODULE_NAME}_module_plugin PRIVATE "-framework AVFoundation" "-framework Foundation")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_sources(${MODULE_NAME}_module_plugin PRIVATE src/sound_linux.cpp)
+    target_link_libraries(${MODULE_NAME}_module_plugin PRIVATE ${CMAKE_DL_LIBS} m)
 else()
     target_sources(${MODULE_NAME}_module_plugin PRIVATE src/sound_none.cpp)
 endif()
