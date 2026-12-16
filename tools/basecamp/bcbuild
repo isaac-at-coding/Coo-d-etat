@@ -1,11 +1,11 @@
 source tools/basecamp/env.sh
 "$qb/libexec/moc" "${inc[@]}" "$d"/coo_d_etat_core_cdylib_glue.h -o "$d/moc.cpp"
 objs=()
-for f in core/src/*.cpp core/gk/*.cpp "$d"/*.cpp;do
- [[ $f == *_api.cpp || $f == */sound_none.cpp ]] && continue
+for f in core/src/*.cpp core/gk/*.cpp core/mp/*.cpp "$d"/*.cpp;do
+ [[ $f == */sound_linux.cpp || $f == *_api.cpp || $f == */sound_none.cpp ]] && continue
  o="$d/$(basename "$f").o"
  objs+=("$o")
- if [[ ! -f $o || $f -nt $o || -n "$(find core/src core/gk -name '*.h' -newer "$o" -print -quit)" ]];then
+ if [[ ! -f $o || $f -nt $o || -n "$(find core/src core/gk core/mp -name '*.h' -newer "$o" -print -quit)" ]];then
  echo "$f"
  clang++ -include arm_acle.h -O1 -std=c++17 -fPIC "${inc[@]}" -c "$f" -o "$o"
  fi

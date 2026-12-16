@@ -6,8 +6,8 @@ fw=/Applications/LogosBasecamp.app/Contents/Frameworks
 mkdir -p "$d/solo"
 clang++ -include arm_acle.h -DCOO_SOLO -O1 -std=c++17 -fPIC "${inc[@]}" -c core/src/coo_d_etat_host.cpp -o "$d/solo/host.o"
 objs=("$d/solo/host.o")
-for f in core/src/*.cpp core/gk/*.cpp "$d"/*.cpp; do
- [[ $f == *_api.cpp || $f == */coo_d_etat_host.cpp ]] && continue
+for f in core/src/*.cpp core/gk/*.cpp core/mp/*.cpp "$d"/*.cpp; do
+ [[ $f == */sound_linux.cpp || $f == *_api.cpp || $f == */coo_d_etat_host.cpp ]] && continue
  objs+=("$d/$(basename "$f").o")
 done
 plugin="$d/solo/coo_d_etat_core_plugin.dylib"
