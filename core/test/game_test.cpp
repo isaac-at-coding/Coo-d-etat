@@ -6,68 +6,138 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <atomic>
+#include <mutex>
+#include <random>
+#include <thread>
+#include "mp.h"
+#include "duel.h"
 
 using namespace coo_d_etat;
 using nlohmann::json;
 
-// Acknowledged sends may disappear, arrive twice or arrive out of order.
-struct UnreliableLink final : gk::ScoreTransport {
-    std::unique_ptr<gk::ScoreTransport> link;
-    std::vector<unsigned char> delayed;
-    int sent=0;
-    explicit UnreliableLink(std::shared_ptr<gk::LoopbackBus> bus):link(gk::loopback(bus)){}
-    bool up(const std::string& topic,OnMessage cb,std::string& why) override{
-        return link->up(topic,std::move(cb),why);
-    }
-    bool send(const std::string& topic,const std::vector<unsigned char>& data,std::string& why) override{
-        if(++sent==1)return true;
-        if(sent==3){delayed=data;return true;}
-        if(!link->send(topic,data,why))return false;
-        if(!delayed.empty()){
-            link->send(topic,delayed,why);
-            delayed.clear();
+// A gk::mp loopback shared by two hosts on threads. unreliable: deliveries are shuffled and some
+// arrive twice (lost messages are gk::mp's own tests).
+struct Network {
+    std::shared_ptr<gk::mp::LoopbackHub> hub=std::make_shared<gk::mp::LoopbackHub>();
+    std::shared_ptr<std::mutex> lock=std::make_shared<std::mutex>();
+    std::atomic<bool> stop{false};
+    std::thread pump;
+    bool unreliable=false;
+    struct Locked : gk::mp::Net {
+        std::unique_ptr<gk::mp::Net> in;
+        std::shared_ptr<std::mutex> m;
+        void subscribe(const std::string& t, OnMessage on) override { std::lock_guard<std::mutex> l(*m); in->subscribe(t, on); }
+        bool send(const std::string& t, const std::string& b, std::string& why) override { std::lock_guard<std::mutex> l(*m); return in->send(t, b, why); }
+        int historyPage(const std::string& t, int64_t s, int64_t u, const OnStored& on, bool& more) override {
+            std::lock_guard<std::mutex> l(*m);
+            return in->historyPage(t, s, u, on, more);
         }
-        return link->send(topic,data,why);
+    };
+    explicit Network(bool shaky):unreliable(shaky){
+        pump=std::thread([this]{
+            std::mt19937 rng(5);
+            while(!stop){
+                {
+                    std::lock_guard<std::mutex> l(*lock);
+                    if(unreliable && hub->queue.size()>1){
+                        std::vector<size_t> order(hub->queue.size());
+                        for(size_t i=0;i<order.size();i++)order[i]=i;
+                        std::shuffle(order.begin(),order.end(),rng);
+                        auto q=hub->queue; auto f=hub->queueFrom;
+                        for(size_t i=0;i<order.size();i++){hub->queue[i]=q[order[i]];hub->queueFrom[i]=f[order[i]];}
+                        if(rng()%3==0){hub->queue.push_back(hub->queue[0]);hub->queueFrom.push_back(hub->queueFrom[0]);}
+                    }
+                    hub->deliver();
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(unreliable?40:5));
+            }
+        });
+    }
+    ~Network(){stop=true;pump.join();}
+    std::function<std::unique_ptr<gk::mp::Net>()> factory(){
+        return [this]{auto n=std::make_unique<Locked>();n->in=gk::mp::loopback(hub);n->m=lock;return std::unique_ptr<gk::mp::Net>(std::move(n));};
     }
 };
 
 static int smokeDuel(bool unreliable=false){
-    auto bus=std::make_shared<gk::LoopbackBus>();
-    auto connect=[bus,unreliable]() -> std::unique_ptr<gk::ScoreTransport>{
-        if(unreliable)return std::make_unique<UnreliableLink>(bus);
-        return gk::loopback(bus);
-    };
-    auto host=makeHost({},connect), rival=makeHost({},connect);
+    Network net(unreliable);
+    auto host=makeHost({},{},{},net.factory()), rival=makeHost({},{},{},net.factory());
     if(json::parse(host->newGame(R"({"practice":true,"setup":{"weather":2}})")).value("ok",true))return 1;
     auto room=json::parse(host->newGame(R"({"practice":true,"duel":"host","setup":{"teamSize":2,"weather":1,"env":1}})"));
-    if(!room.value("ok",false) || room.value("claimable",true))return 1;
+    if(!room.value("ok",false) || room.value("claimable",true) || room["invite"].get<std::string>().size()!=74)return 1;
     auto id=room["gameId"].get<std::string>();
+    if(json::parse(rival->newGame(json{{"practice",true},{"duel","join"},{"invite",room["invite"].get<std::string>().substr(0,42)}}.dump())).value("ok",true))return 1;
     auto guest=json::parse(rival->newGame(json{{"practice",true},{"duel","join"},{"invite",room["invite"]}}.dump()));
     if(guest["gameId"]!=id || guest["params"]!=room["params"] || guest["side"]!=1)return 1;
-    auto until=std::chrono::steady_clock::now()+std::chrono::seconds(12);
+    auto until=std::chrono::steady_clock::now()+std::chrono::seconds(30);
     json a,b;
-    for(int i=0;i<1100 && std::chrono::steady_clock::now()<until;++i){
+    auto sent=[&]{std::lock_guard<std::mutex> l(*net.lock);return net.hub->sent.size();};
+    for(int i=0;i<6000 && std::chrono::steady_clock::now()<until;++i){
         auto move=[](const json& f){
             if(f.empty() || !f["waiting"].get<std::string>().empty())return std::string("{}");
             return f["stats"]["weapon"]!=9 ? std::string(R"({"slot":9})") : std::string(R"({"fire":true})");
         };
         a=json::parse(host->frame(id,move(a)));
         b=json::parse(rival->frame(id,move(b)));
-        if(a["stats"]["turns"]>=3 && b["stats"]["turns"]>=3 && a["waiting"]=="" && b["waiting"]==""){
+        if(a["closed"]==true || b["closed"]==true){printf("Duel closed: %s / %s\n",a["waiting"].dump().c_str(),b["waiting"].dump().c_str());return 1;}
+        if(a["stats"]["turns"]>=4 && b["stats"]["turns"]>=4 && a["waiting"]=="" && b["waiting"]=="" && a["stats"]["turns"]==b["stats"]["turns"]){
             if(a["pigeons"].size()!=4 || b["pigeons"].size()!=4 || a["stats"]["weather"]!=1)return 1;
+            const size_t messages=sent();
             if(!unreliable){
                 rival->abandon(id);
-                auto last=json::parse(host->frame(id,"{}"));
-                if(!last.value("closed",false) || last["tick"]!=a["tick"] || last.value("won",false))return 1;
-                printf("Leaving freezes the remote match without awarding a win\n");
+                json last;
+                for(int k=0;k<200;k++){last=json::parse(host->frame(id,"{}"));if(last.value("over",false))break;std::this_thread::sleep_for(std::chrono::milliseconds(10));}
+                if(!last.value("over",false) || last.value("closed",true) || !last.value("won",false) || last["why"]!="rival left")return 1;
+                printf("Leaving ends the match: the other player wins\n");
             }
-            printf("Two linked flocks exchanged both turns on GameKit loopback%s\n",unreliable?" with packet loss, duplication and reordering":"");
+            printf("Two linked flocks played %d turns on gk::mp loopback%s, %zu messages in all (open, join, roster, turns)\n",
+                   a["stats"]["turns"].get<int>(),unreliable?" with shuffled and duplicated deliveries":"",messages);
             return 0;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
-    printf("Duel stalled %s %s / %s %s\n",a["tick"].dump().c_str(),b["tick"].dump().c_str(),a["waiting"].dump().c_str(),b["waiting"].dump().c_str());
+    printf("Duel stalled %s %s / %s %s turns %s %s active %s %s over %s %s msgs %zu\n",a["tick"].dump().c_str(),b["tick"].dump().c_str(),a["waiting"].dump().c_str(),b["waiting"].dump().c_str(),a["stats"]["turns"].dump().c_str(),b["stats"]["turns"].dump().c_str(),a["stats"]["activeTeam"].dump().c_str(),b["stats"]["activeTeam"].dump().c_str(),a["over"].dump().c_str(),b["over"].dump().c_str(),sent());
     return 1;
+}
+
+
+// gk::mp rules: a whole bot match through Rules; a part that runs past its turn, an empty or oversized
+// part and an unknown input are refused.
+static int rulesDuel(){
+    int fails=0;
+    Params p; p.pvp=true; p.playerPigeons=p.enemyPigeons=2;
+    const std::string room(64,'a');
+    std::string why;
+    auto made=duel::mpSpec().make(p.toJson(),2,room,why);
+    auto& r=*static_cast<duel::Rules*>(made.get());
+    CooDEtatGame ref(room,p);
+    int turns=0;
+    while(!r.over() && turns<200){
+        auto d=r.due();
+        std::vector<int> keys;
+        CooDEtatGame probe=r.g;
+        const int t=probe.turnsPlayed();
+        while(!duel::finished(probe) && probe.turnsPlayed()==t){int k=std::max(0,bot(probe));keys.push_back(k);probe.step(k,{});}
+        auto body=duel::encode(keys);
+        if(body.dump().size()>duel::kPartBytes)printf("  a bot turn needs %zu bytes\n",body.dump().size());
+        if(!keys.empty()){
+            auto extra=keys; extra.push_back(0);
+            if(!duel::finished(probe) && r.check(d[0],duel::encode(extra)).empty()){printf("FAIL a part past its turn was accepted\n");fails++;}
+        }
+        if(!r.check(d[0],body).empty()){printf("FAIL a bot turn refused: %s\n",r.check(d[0],body).c_str());fails++;break;}
+        r.resolve(d,{body},{false});
+        for(int k:keys)ref.step(k,{});
+        turns++;
+    }
+    if(!r.over() || r.g.stateHash32()!=ref.stateHash32() || r.winners().size()!=1){printf("FAIL rules: over %d winners %zu\n",r.over(),r.winners().size());fails++;}
+    gk::mp::Due d0{0,"turn"};
+    for(auto bad:{json{{"k",json::array()}},json{{"k",{{0,5000}}}},json{{"k",{duel::inputLimit()}}},json{{"k",{{1,0}}}},json{{"x",1}}})
+        if(r.check(d0,bad).empty()){printf("FAIL accepted %s\n",bad.dump().c_str());fails++;}
+    std::vector<int> back; std::vector<int> keys={0,0,0,5,5,7,0};
+    if(!duel::decode(duel::encode(keys),back,why) || back!=keys){printf("FAIL run-length round trip\n");fails++;}
+    printf("rules: a bot match over gk::mp rules, %d turns: %s\n",turns,fails?"FAILED":"ok");
+    return fails;
 }
 
 static int smokeHost() {
@@ -120,6 +190,7 @@ int main(int argc, char** argv) {
     o.params = {{"goalChunks", 12}, {"minTicks", 600}};
     int fails = gk::test::run(sp, o);
     fails += smokeHost();
+    fails += rulesDuel();
     fails += smokeDuel();
     fails += smokeDuel(true);
     return fails ? 1 : 0;
