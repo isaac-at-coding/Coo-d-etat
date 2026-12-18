@@ -2,6 +2,12 @@
 
 A turn-based artillery game for Logos Basecamp. Lead a flock of pigeons across destructible islands, canyons and rooftops. Play against the computer, share a keyboard or invite a friend over Logos Delivery.
 
+## Multiplayer testing in 0.7.8
+
+Use matching core and UI versions on both Macs and create a fresh invite. The active player sends cumulative inputs roughly every five seconds, with extra updates for attacks and turn changes. Expect a short spectator delay. The game replays received inputs at normal speed and catches up during aiming.
+
+The game limits its own send attempts to 100 per rolling ten minutes per process. It reduces routine updates after 80. Other apps and restarts can affect the available network allowance. Live network testing is ongoing.
+
 ## Play the beta on Apple Silicon Macs
 
 1. In Basecamp, open **Package Manager** and choose **Manage Repositories**.
@@ -18,7 +24,7 @@ For updates, reload the package list and update both Core and the game. Restart 
 
 ### Playing with a friend
 
-Both players should update both packages to **0.7.7** and create a fresh invite. The sudden death rules have changed since the previous public beta. On islands, the sea now rises between turns only, after movement and impacts have finished.
+For the published 0.7.7 beta, both players should install both **0.7.7** packages and create a fresh invite. The sudden death rules have changed since the previous public beta. On islands, the sea now rises between turns only, after movement and impacts have finished.
 
 Private matches use Logos Delivery and do not award RLN membership. If the connection drops, leave the match open while the game tries to reconnect. Recovery has been tested with simulated network interruptions. Live connections can still drop.
 

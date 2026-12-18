@@ -2,7 +2,7 @@
   "name": "coo_d_etat_core",
   "display_name": "Coo d’État Core",
   "icon": "icon.png",
-  "version": "0.7.7",
+  "version": "0.7.8",
   "type": "core",
   "interface": "universal",
   "category": "games",

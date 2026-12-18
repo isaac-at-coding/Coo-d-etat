@@ -6,6 +6,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <thread>
+#include <deque>
 
 namespace coo_d_etat {
 
@@ -26,6 +27,7 @@ class Duel {
     struct Mail {
         std::mutex mu;
         std::condition_variable wake;
+        bool active=false, finalPending=false;
         bool stopping=false, connected=false, changed=true, leaving=false, peerLeft=false;
         Clock::time_point heard{}, expiry=Clock::now()+std::chrono::minutes(2);
         Packet tx,rx;
@@ -96,6 +98,13 @@ class Duel {
         std::weak_ptr<Mail> weak=m;
         bool up=false;
         auto retry=Clock::time_point{};
+        using namespace std::chrono_literals;
+        // Share the rolling allowance across consecutive rooms in this process.
+        static std::mutex budgetLock;
+        static std::deque<Clock::time_point> attempts;
+        Clock::time_point last{},lastRepair{};
+        int lastTurn=-1;
+        uint64_t finalSeq=0;
         while(true){
             std::string status;
             if(!up)up=link->up(m->topic,[weak](const std::string&,Bytes b){
@@ -108,30 +117,50 @@ class Duel {
                 std::lock_guard<std::mutex> l(m->mu);
                 if(m->peerLeft || Clock::now()>=m->expiry || (m->stopping && !m->leaving))return;
                 packet=m->leaving ? Packet{leaveTurn,{},0} : m->tx;
-                seq=up?++m->sent:0;
                 ack=m->received;
-                // Stagger repairs so both nodes don't restart together.
                 auto now=Clock::now();
+                if(finalSeq && (m->acknowledged>=finalSeq || !m->finalPending)){
+                    m->finalPending=false;
+                    finalSeq=0;
+                }
                 if(up && !m->leaving){
-                    if(m->acknowledged){
-                        // Schedule from the last confirmed round trip. A fresh
-                        // acknowledgement cancels a pending repair.
-                        if(now-m->confirmedAt<std::chrono::seconds(5))
-                            retry=m->confirmedAt+std::chrono::seconds(m->side?8:20);
-                    }else if(!retry.time_since_epoch().count() || (!m->side && !ack))
-                        retry=now+std::chrono::seconds(m->side?12:23);
+                    if(!retry.time_since_epoch().count() || (!m->side && !ack))
+                        retry=now+(m->side?12s:23s);
+                    if(m->acknowledged)
+                        retry=std::min(m->heard+(m->side?24s:34s),m->confirmedAt+(m->side?42s:52s));
+                    if(m->confirmedAt>lastRepair)lastRepair={};
+                    if(lastRepair.time_since_epoch().count())retry=std::max(retry,lastRepair+35s);
                     if(now>=retry){
                         repair=true;
-                        retry=now+std::chrono::seconds(35);
+                        lastRepair=now;
+                        retry=now+35s;
                     }
                 }
+                if(m->active && packet.turn!=lastTurn){lastTurn=packet.turn;last=now;}
+                auto interval=!m->acknowledged ? (m->connected?3s:8s)
+                              : (m->active || m->finalPending ? 5s:18s);
+                bool publish=up && !repair && (m->changed || now-last>=interval);
+                if(publish){
+                    std::lock_guard<std::mutex> guard(budgetLock);
+                    while(!attempts.empty() && now-attempts.front()>=600s)attempts.pop_front();
+                    const bool essential=m->finalPending || m->leaving || !m->acknowledged;
+                    if(attempts.size()>=100 || (!essential && attempts.size()>=80 &&
+                       (attempts.size()>=95 || now-last<18s)))publish=false;
+                    if(publish){
+                        attempts.push_back(now);
+                        last=now;
+                        seq=++m->sent;
+                        if(m->finalPending && !finalSeq)finalSeq=seq;
+                    }
+                }
+                if(!publish && !repair)seq=0;
                 m->changed=false;
             }
             if(repair){
                 link->reconnect();
                 up=false;
                 status="Reconnecting to Logos Delivery…";
-            }else if(up){
+            }else if(up && seq){
                 std::string why;
                 if(!link->send(m->topic,m->encode(packet,seq,ack),why)){
                     status="Delivery unavailable. Retrying…";
@@ -140,8 +169,8 @@ class Duel {
             }
             if(packet.turn==leaveTurn)return;
             std::unique_lock<std::mutex> l(m->mu);
-            m->status=status;
-            m->wake.wait_for(l,std::chrono::milliseconds(1500),[&]{return m->stopping || m->changed;});
+            if(!status.empty())m->status=status;
+            m->wake.wait_for(l,std::chrono::milliseconds(100),[&]{return m->stopping || m->changed;});
             if((m->stopping && !m->leaving) || m->peerLeft || Clock::now()>=m->expiry)return;
         }
     }
@@ -215,24 +244,36 @@ public:
                 mail->expiry=Clock::now()+std::chrono::minutes(2);
                 if(mail->peerLeft)fault="The other player left the match. Return to the menu to start another.";
                 else if(!mail->acknowledged)waiting=mail->status.empty()?"Connecting to Logos Delivery…":mail->status;
-                else if(Clock::now()-mail->confirmedAt>std::chrono::seconds(60))
+                else if(Clock::now()-mail->confirmedAt>std::chrono::seconds(85))
                     fault="Connection lost. Return to the menu to start another match.";
-                else if(Clock::now()-mail->confirmedAt>std::chrono::seconds(14))waiting=Clock::now()-mail->heard>std::chrono::seconds(14) ? "No messages from the other player. Reconnecting…" : "Messages arriving, but no confirmation. Reconnecting…";
+                else if(Clock::now()-mail->heard>std::chrono::seconds(23) || Clock::now()-mail->confirmedAt>std::chrono::seconds(40))waiting="Waiting for the other player to reconnect…";
                 else if(g.activeTeam()==side){
                     auto& packet=mail->tx;
                     if(packet.turn!=g.turnsPlayed()){
                         packet={g.turnsPlayed(),{},0};
-                        mail->changed=true;
+                        mail->finalPending=false;
+                        mail->active=true;
                     }
+                    mail->active=true;
+                    auto before=g.phase();
+                    auto shots=g.shotsLeft();
                     advance(input);
                     packet.keys.push_back(input);
                     packet.hash=g.stateHash32();
-                    if(done() || packet.turn!=g.turnsPlayed())mail->changed=true;
+                    if((before==Phase::Turn && g.phase()==Phase::Action) || g.shotsLeft()<shots)
+                        mail->changed=true;
+                    if(done() || packet.turn!=g.turnsPlayed()){
+                        mail->active=false;
+                        mail->finalPending=true;
+                        mail->changed=true;
+                    }
                     if(mail->changed)mail->wake.notify_one();
                 }else{
                     auto& packet=mail->rx;
                     if(packet.turn==g.turnsPlayed()){
-                        for(int n=0;n<3 && consumed<packet.keys.size() && !done() && g.activeTeam()!=side;++n)
+                        // Replay at simulation speed. Trim excess backlog only while aiming.
+                        int steps=(packet.keys.size()>consumed+6*kTickHz && g.phase()==Phase::Turn)?2:1;
+                        for(int n=0;n<steps && consumed<packet.keys.size() && !done() && g.activeTeam()!=side;++n)
                             advance(packet.keys[consumed++]);
                         if(consumed==packet.keys.size() && packet.hash!=g.stateHash32())
                             fault="Replay mismatch. Leave and start a new match.";

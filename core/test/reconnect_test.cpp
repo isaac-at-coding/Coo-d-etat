@@ -51,7 +51,7 @@ int main(){
         std::this_thread::sleep_for(50ms);
     }
     assert(dropped && blocked && a["waiting"]=="Checking the return connection…");
-    for(int n=0;n<300;++n){
+    for(int n=0;n<500;++n){
         step();
         if(a["tick"]>0 && b["tick"]>0)break;
         std::this_thread::sleep_for(50ms);
@@ -60,7 +60,7 @@ int main(){
     assert(!blocked);
     puts("One-way startup held both clocks until the guest reconnected.");
     offline=true;
-    std::this_thread::sleep_for(16s);
+    std::this_thread::sleep_for(27s);
     assert(guestRepairs>=2); // repaired during the outage, before host restart
     step();
     auto h=a["tick"],g=b["tick"];
@@ -69,7 +69,7 @@ int main(){
         assert(a["waiting"]!="" && b["waiting"]!="" && a["tick"]==h && b["tick"]==g);
     }
     offline=false;
-    for(int i=0;i<120;++i){
+    for(int i=0;i<500;++i){
         step();
         if(a["tick"]>h && b["tick"]>g && a["waiting"]=="" && b["waiting"]==""){
             puts("Both game clocks paused on signal loss and resumed after reconnect.");
