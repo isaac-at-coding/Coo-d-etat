@@ -42,6 +42,7 @@ Item {
     property var fr: null
     property bool paused: false
     property bool showFps: false
+    property int displayFps: 0
     property int frameNo: 0
     property int inFlight: 0
     property int seq: 0
@@ -317,6 +318,10 @@ Item {
             shell.frameErrors=0
             shell.drawn = n
             if(!shell.networkDuel || f.tick!==shell.fr?.tick) shell.frameNo++
+            // Waiting for the next input batch does not change the scene.
+            const prev=shell.fr
+            if(!opening && shell.networkDuel && !f.over && !f.closed &&
+               f.tick===prev?.tick && f.waiting===prev.waiting && f.closed===prev.closed) return
             shell.fr = f
             if(opening){
                 frameDeadline.stop()
@@ -339,6 +344,7 @@ Item {
         property real pending:0
         onRunningChanged:pending=0
         onTriggered:{
+            if(fpsMeter.visible) fpsMeter.samples++
             pending=Math.min(2,pending+frameTime*30)
             if(pending<0.999 || shell.inFlight >= (shell.serialInput ? 1 : 2))return
             pending-=1
@@ -413,6 +419,7 @@ Item {
                     id: settings; width: parent.width; spacing: 14
                     RowLayout {
                         Text { text: "Settings"; color: "#fff2d5"; font.pixelSize: 26; font.bold: true; Layout.fillWidth: true }
+                        Text { text: "v0.7.9"; color: "#badced"; font.pixelSize: 15 }
                         LogosButton { text: "Done"; onClicked: { menu.options=false; shell.forceActiveFocus() } }
                     }
                     RowLayout {
@@ -454,24 +461,23 @@ Item {
         anchors.margins: 16
         width: 75; height: 26; radius: 9
         color: "#d4102942"
-        property int frames: 0
-        property double startedAt: 0
-        property int fps: -1
+        property int samples: 0
+        property double since: 0
         onVisibleChanged: {
-            frames=0
-            fps=-1
-            startedAt=Date.now()
+            samples=0
+            shell.displayFps=0
+            since=Date.now()
         }
-        FrameAnimation {
+        Timer {
+            interval: 500
+            repeat: true
             running: fpsMeter.visible
             onTriggered: {
-                fpsMeter.frames++
                 const now=Date.now()
-                const elapsed=now-fpsMeter.startedAt
-                if(elapsed<1000) return
-                fpsMeter.fps=Math.round(1000*fpsMeter.frames/elapsed)
-                fpsMeter.frames=0
-                fpsMeter.startedAt=now
+                const ms=now-fpsMeter.since
+                if(ms>0) shell.displayFps=Math.round(1000*fpsMeter.samples/ms)
+                fpsMeter.samples=0
+                fpsMeter.since=now
             }
         }
         Text {
@@ -479,7 +485,7 @@ Item {
             color: "white"
             font.pixelSize: 13
             font.bold: true
-            text: (fpsMeter.fps<0 ? "–" : fpsMeter.fps)+" FPS"
+            text: shell.displayFps+" FPS"
         }
     }
 }

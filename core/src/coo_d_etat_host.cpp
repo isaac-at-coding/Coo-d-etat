@@ -156,7 +156,7 @@ std::unique_ptr<MatchHost> makeHost(
                 if (p.team == 0) { ++p0Alive; p0Hp += p.hp; } else { ++p1Alive; p1Hp += p.hp; }
             }
         }
-        out["pigeons"] = pgs;
+        out["pigeons"] = std::move(pgs);
 
         json prjs = json::array();
         for (const auto& pr : g.projectiles()) {
@@ -168,7 +168,7 @@ std::unique_ptr<MatchHost> makeHost(
                 {"age", pr.age},{"impactIn",g.forecastImpact(pr)}
             });
         }
-        out["projectiles"] = prjs;
+        out["projectiles"] = std::move(prjs);
 
         json mns = json::array();
         for (const auto& m : g.mines()) {
@@ -176,7 +176,7 @@ std::unique_ptr<MatchHost> makeHost(
             mns.push_back({{"x", m.x / kFp}, {"y", m.y / kFp}, {"armed", m.armTicks <= 0},
                            {"triggered", m.triggered}, {"fuse", m.fuse}});
         }
-        out["mines"] = mns;
+        out["mines"] = std::move(mns);
         const auto& box=g.supply();
         if(box.collectedAt>=0 && g.tick()-box.collectedAt<50)
             out["pickup"]={{"reward",box.reward},{"bird",box.recipient},{"age",g.tick()-box.collectedAt}};
@@ -187,17 +187,17 @@ std::unique_ptr<MatchHost> makeHost(
             if (!ad.active) continue;
             ads.push_back({{"x", ad.x / kFp}, {"y", ad.y / kFp}, {"dir", ad.vx > 0 ? 1 : -1}});
         }
-        out["airdrops"] = ads;
+        out["airdrops"] = std::move(ads);
 
         json bs = json::array();
         for (const auto& b : g.blasts()) {
             bs.push_back({b.x, b.y, b.r, b.ttl, b.maxTtl, static_cast<int>(b.kind),b.white,b.clusterShell});
         }
-        out["blasts"] = bs;
+        out["blasts"] = std::move(bs);
 
         json cs = json::array();
         for (const auto& cr : g.craters()) cs.push_back({cr.x, cr.y, cr.r,cr.white});
-        out["craters"] = cs;
+        out["craters"] = std::move(cs);
 
         int t = g.activeTeam();
         out["stats"] = {

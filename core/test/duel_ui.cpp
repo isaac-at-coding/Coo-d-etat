@@ -89,12 +89,13 @@ int main(int argc,char** argv){
     };
     if(qEnvironmentVariableIsSet("COO_TEST_SOLO")){
         QTimer::singleShot(200,[&]{
+            evaluate(left,"showFps=true");
             key(left,Qt::Key_M);
             click(left,590,631);
         });
         QTimer::singleShot(2000,[&]{
-            qInfo()<<evaluate(left,"JSON.stringify([screen,lastDuel,fr?.tick,fr?.pigeons?.length,message])");
-            app.exit(evaluate(left,"screen==='play' && lastDuel==='' && fr.tick>0 && fr.pigeons.length===8").toBool()?0:19);
+            qInfo()<<evaluate(left,"JSON.stringify([screen,lastDuel,fr?.tick,fr?.pigeons?.length,displayFps,message])");
+            app.exit(evaluate(left,"screen==='play' && lastDuel==='' && displayFps>0 && fr.tick>0 && fr.pigeons.length===8").toBool()?0:19);
         });
         return app.exec();
     }

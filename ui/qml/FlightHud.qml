@@ -135,13 +135,23 @@ Item {
         }
     }
     FontMetrics { id: metrics; font.bold:true; font.pixelSize:hud.width<950?10:11 }
+    // Keep one measurement per bird across camera and physics updates.
+    property var labelWidths: []
+    function labelWidth(i,label) {
+        const size=metrics.font.pixelSize
+        const cached=labelWidths[i]
+        if(cached && cached.size===size && cached.label===label) return cached.width
+        const widthPx=Math.ceil(metrics.advanceWidth(label))+16
+        labelWidths[i]={size:size,label:label,width:widthPx}
+        return widthPx
+    }
     readonly property var tags: {
         const birds=game.fr ? game.fr.pigeons || [] : []
         const result=[]
         for (let i=0; i<birds.length; ++i) {
             const p=birds[i], cx=world.x+p.x*world.scale
             const label=(game.names[i]||"")+"  "+p.hp+(p.sheltered?"  •  Sheltered":"")
-            const w=Math.ceil(metrics.advanceWidth(label))+16
+            const w=labelWidth(i,label)
             const x=Math.max(2,Math.min(width-w-2,cx-w/2))
             let y=world.y+(p.y-30)*world.scale-21
             const show=p.alive && !p.inRocket && cx>=0 && cx<=width

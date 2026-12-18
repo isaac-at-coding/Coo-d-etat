@@ -209,6 +209,7 @@ CooShell {
             if(!effects[name]){
                 if(loops===-2) return
                 const sound=Qt.createQmlObject('import QtMultimedia; SoundEffect { volume:0.65 }',root)
+                if(name==="victory" || name==="defeat") sound.volume=0.65*0.70
                 if(name==="march") sound.volume=0.65*0.60
                 sound.source=Qt.resolvedUrl("assets/sfx/"+name+".wav")
                 effects[name]=sound
@@ -279,6 +280,7 @@ CooShell {
         if(s.fireCount>old.fireCount){
             switch(s.firedWeapon){
             case 0: cue("fire"); break
+            case 6: cue("kamikaze"); break
             case 9: cue(s.slapHit ? "slap" : "missSlap"); break
             case 10: cue("mortarFire"); break
             case 1: case 3: cue("throwBird"); break

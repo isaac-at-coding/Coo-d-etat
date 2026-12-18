@@ -9,7 +9,7 @@ namespace coo_d_etat::sound {
 namespace {
 
 const std::set<std::string> kClips = {
-    "blast", "charge", "city", "coast", "cry", "fire", "flap", "gust", "hook", "land", "march",
+    "kamikaze", "blast", "charge", "city", "coast", "cry", "fire", "flap", "gust", "hook", "land", "march",
     "mortar", "peck", "rainfall", "release", "rocket", "select", "shotgun", "splash", "splashBig",
     "splashSmall", "plop", "reload", "pain1", "pain2", "pain3", "fall", "rope", "slap",
     "victory", "defeat", "pin", "throwBird", "grenadeBlast", "pooBlast", "mortarBlast",
@@ -17,6 +17,7 @@ const std::set<std::string> kClips = {
 constexpr float kVolume = 0.65f, kMusicVolume = 0.39f;
 // Relative trims from the loudest 400 ms of each clip, before the SFX master.
 float clipVolume(NSString* key) {
+    if ([key isEqualToString:@"victory"] || [key isEqualToString:@"defeat"]) return kVolume * 0.70f;
     if ([key isEqualToString:@"mineBeep"]) return kVolume * 0.52f;
     if ([key isEqualToString:@"gust"]) return 0.075f;
     if ([key isEqualToString:@"coast"] || [key isEqualToString:@"city"]) return 0.16f;

@@ -2,7 +2,7 @@
   "name": "coo_d_etat",
   "display_name": "Coo d’État",
   "icon": "icon.png",
-  "version": "0.7.8",
+  "version": "0.7.9",
   "type": "ui_qml",
   "category": "games",
   "description": "Battle the computer, share a keyboard or invite a friend over Logos Delivery.",
