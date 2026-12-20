@@ -241,6 +241,13 @@ Item {
             text:hud.s.phase===4?"RETREAT    "+hud.s.turnSec+"s":hud.s.phase===3?"Verifying match…":(game.localDuel?(hud.s.activeTeam===1?"THE JUNTA":"THE ESTABLISHMENT"):game.rivalTurn?"RIVAL TURN":"YOUR TURN")+"    "+(hud.s.turnSec||0)+"s"
         }
     }
+    Rectangle {
+        // A network rival's turn is replayed once it ends, at 1.5x speed.
+        visible:hud.live && game.networkDuel && !!game.fr?.rivalPlaying
+        anchors.horizontalCenter:parent.horizontalCenter; y:58
+        width:rivalNote.implicitWidth+26; height:28; radius:14; color:hud.navy; opacity:0.85
+        Text {id:rivalNote;anchors.centerIn:parent;color:"white";font.pixelSize:13;text:"Rival is playing · replay next"}
+    }
     Row {
         anchors.right:parent.right; anchors.rightMargin:14; y:14; spacing:5
         visible:hud.live
