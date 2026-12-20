@@ -31,9 +31,35 @@ struct UnreliableLink final : gk::ScoreTransport {
     }
 };
 
-static int smokeDuel(bool unreliable=false){
+// Delivery can hand a payload back as a string: bytes that are not valid UTF-8 come out altered
+// (each bad byte becomes U+FFFD, as a Qt string conversion does). Valid UTF-8 passes unchanged.
+struct TextOnlyLink final : gk::ScoreTransport {
+    std::unique_ptr<gk::ScoreTransport> link;
+    explicit TextOnlyLink(std::shared_ptr<gk::LoopbackBus> bus):link(gk::loopback(bus)){}
+    static std::vector<unsigned char> asText(const std::vector<unsigned char>& in){
+        std::vector<unsigned char> out;
+        for(size_t i=0;i<in.size();){
+            const unsigned char c=in[i];
+            size_t n=c<0x80?1:(c>>5)==6?2:(c>>4)==14?3:(c>>3)==30?4:0;
+            bool ok=n>0 && i+n<=in.size();
+            for(size_t k=1;ok && k<n;++k)ok=(in[i+k]>>6)==2;
+            if(ok){out.insert(out.end(),in.begin()+i,in.begin()+i+n);i+=n;}
+            else{out.insert(out.end(),{0xEF,0xBF,0xBD});++i;}
+        }
+        return out;
+    }
+    bool up(const std::string& topic,OnMessage cb,std::string& why) override{
+        return link->up(topic,[cb](const std::string& h,std::vector<unsigned char> b){cb(h,asText(b));},why);
+    }
+    bool send(const std::string& topic,const std::vector<unsigned char>& data,std::string& why) override{
+        return link->send(topic,data,why);
+    }
+};
+
+static int smokeDuel(bool unreliable=false,bool textOnly=false){
     auto bus=std::make_shared<gk::LoopbackBus>();
-    auto connect=[bus,unreliable]() -> std::unique_ptr<gk::ScoreTransport>{
+    auto connect=[bus,unreliable,textOnly]() -> std::unique_ptr<gk::ScoreTransport>{
+        if(textOnly)return std::make_unique<TextOnlyLink>(bus);
         if(unreliable)return std::make_unique<UnreliableLink>(bus);
         return gk::loopback(bus);
     };
@@ -57,11 +83,18 @@ static int smokeDuel(bool unreliable=false){
             if(a["pigeons"].size()!=4 || b["pigeons"].size()!=4 || a["stats"]["weather"]!=1)return 1;
             if(!unreliable){
                 rival->abandon(id);
-                auto last=json::parse(host->frame(id,"{}"));
-                if(!last.value("closed",false) || last["tick"]!=a["tick"] || last.value("won",false))return 1;
+                // The leave notice goes out on the network thread: give it a moment to arrive.
+                json last;
+                for(int k=0;k<200;++k){
+                    last=json::parse(host->frame(id,"{}"));
+                    if(last.value("closed",false))break;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                }
+                auto after=json::parse(host->frame(id,"{}"));
+                if(!last.value("closed",false) || after["tick"]!=last["tick"] || last.value("won",false))return 1;
                 printf("Leaving freezes the remote match without awarding a win\n");
             }
-            printf("Two linked flocks exchanged both turns on GameKit loopback%s\n",unreliable?" with packet loss, duplication and reordering":"");
+            printf("Two linked flocks exchanged both turns on GameKit loopback%s\n",textOnly?" through a text-only link":unreliable?" with packet loss, duplication and reordering":"");
             return 0;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -122,5 +155,6 @@ int main(int argc, char** argv) {
     fails += smokeHost();
     fails += smokeDuel();
     fails += smokeDuel(true);
+    fails += smokeDuel(false,true);
     return fails ? 1 : 0;
 }
