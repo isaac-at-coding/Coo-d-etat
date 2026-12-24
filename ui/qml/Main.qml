@@ -82,6 +82,7 @@ CooShell {
         if (f.why === "defeated") return "Your flock was wiped out."
         if (f.why === "draw") return "Mutual feathering!"
         if (f.why === "timeout") return "Time is up."
+        if (f.why === "you left") return "You left the match."
         return f.why
     }
     wonText: function (f) { return "Coo complete in " + f.seconds + " s" }

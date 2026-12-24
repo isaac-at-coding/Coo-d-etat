@@ -2,11 +2,11 @@
 
 A turn-based artillery game for Logos Basecamp. Lead a flock of pigeons across destructible islands, canyons and rooftops. Play against the computer, share a keyboard or invite a friend over Logos Delivery.
 
-## Multiplayer testing in 0.7.10
+## Local GameKit multiplayer trial (0.8.0)
 
-Use matching core and UI versions on both Macs and create a fresh invite. The active player sends cumulative inputs roughly every five seconds, with extra updates for attacks and turn changes. Expect a short spectator delay. The game replays received inputs at normal speed and catches up during aiming.
+Adapted from vpavlin's PR #1. Install both trial packages on both Macs. Create a new invite. Online turns default to 20 seconds. The opponent normally receives a complete turn, then watches movement and aiming at 1.5× and action at normal speed. Long input streams may be split. Leaving awards the match to the opponent. A missed turn can be recovered within the deadline (three minutes plus twice the configured turn length).
 
-The game limits its own send attempts to 100 per rolling ten minutes per process. It reduces routine updates after 80. Other apps and restarts can affect the available network allowance. Live network testing is ongoing.
+The trial uses gk::mp over Delivery. The separate real-time simulation in core/test/rt_duel.sh requires GK_SDK_DIR pointing to GameKit's SDK (tested at dba21cc). It exercises gk::rt with the game engine on a simulated network. The packaged UI does not provide real-time rooms.
 
 ## Play the beta on Apple Silicon Macs
 

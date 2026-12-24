@@ -7,6 +7,7 @@
 #include <QTimer>
 #include <QJSValue>
 #include "coo_d_etat_host.h"
+#include "mp.h"
 
 struct Bridge:QObject{
     Q_OBJECT
@@ -18,7 +19,9 @@ public:
         auto cb=reply;reply=QJSValue{};
         cb.call({QString("{\"ok\":true,\"state\":\"%1\"}").arg(state)});
     }
-    explicit Bridge(std::shared_ptr<gk::LoopbackBus> bus):host(coo_d_etat::makeHost({},[bus]{return gk::loopback(bus);})){}
+    // Online matches run on gk::mp; both hosts share one loopback hub, pumped on this (the only) thread.
+    explicit Bridge(std::shared_ptr<gk::mp::LoopbackHub> hub)
+        :host(coo_d_etat::makeHost({},{},{},[hub]{return gk::mp::loopback(hub);})){}
     Q_INVOKABLE void callModuleAsync(QString,QString method,QVariantList args,QJSValue cb,int){
         if(method=="claim" || method=="claimStatus"){
             if(method=="claim")++submits;
@@ -39,8 +42,11 @@ static QVariant evaluate(QQuickView& view,QString js){
 }
 int main(int argc,char** argv){
     QGuiApplication app(argc,argv);
-    auto bus=std::make_shared<gk::LoopbackBus>();
-    Bridge a(bus),b(bus);
+    auto hub=std::make_shared<gk::mp::LoopbackHub>();
+    Bridge a(hub),b(hub);
+    QTimer pump;
+    QObject::connect(&pump,&QTimer::timeout,[hub]{hub->deliver();});
+    pump.start(5);
     QQuickView left,right;
     for(auto v:{&left,&right}){
         v->rootContext()->setContextProperty("logos",v==&left?&a:&b);
@@ -105,7 +111,7 @@ int main(int argc,char** argv){
     QTimer::singleShot(800,[&]{
         qInfo()<<evaluate(left,"JSON.stringify([screen,configuring,message,width,height,info?.duel])");
         auto invite=evaluate(left,"info?.invite").toString();
-        if(invite.size()!=42)return app.exit(3);
+        if(invite.size()!=74)return app.exit(3);
         click(right,747,162);
         auto input=right.activeFocusItem();
         if(!input || !input->setProperty("text",invite))return app.exit(4);

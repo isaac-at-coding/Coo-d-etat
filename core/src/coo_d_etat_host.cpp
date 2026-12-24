@@ -55,7 +55,7 @@ std::string MatchHost::newGame(const std::string& options) {
         if((opts.contains("setup") && !applySetup(raw,opts["setup"])) || !Params::fromJson(raw,settings,why))
             return R"({"ok":false,"error":"Invalid multiplayer settings"})";
         auto next=std::make_shared<Duel>();
-        auto result=next->start(opts["duel"].get<std::string>(),opts.value("invite",""),settings,transport_);
+        auto result=next->start(opts["duel"].get<std::string>(),opts.value("invite",""),settings,mpNet_,dataDir_?dataDir_():std::string());
         if(result.value("ok",false)){
             std::atomic_store(&practice_,std::shared_ptr<gk::Host>{});
             std::atomic_store(&duel_,next);
@@ -106,7 +106,8 @@ std::string MatchHost::call(const std::string& method,const std::vector<std::str
 std::unique_ptr<MatchHost> makeHost(
     std::function<std::string()> dataDir,
     std::function<std::unique_ptr<gk::ScoreTransport>()> transport,
-    std::function<std::unique_ptr<gk::Claimer>()> claimer) {
+    std::function<std::unique_ptr<gk::Claimer>()> claimer,
+    std::function<std::unique_ptr<gk::mp::Net>()> mpNet) {
 
     gk::HostConfig c;
     c.claimer = std::move(claimer);
@@ -223,7 +224,7 @@ std::unique_ptr<MatchHost> makeHost(
         };
     };
 
-    auto host = std::make_unique<MatchHost>(c);
+    auto host = std::make_unique<MatchHost>(c, std::move(mpNet));
     attachLevel(host.get());
     return host;
 }

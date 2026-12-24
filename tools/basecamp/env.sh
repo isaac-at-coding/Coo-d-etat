@@ -4,6 +4,6 @@ d="$PWD/.build/bc"
 qb=$(echo /nix/store/a9aq9*-qtbase-6.9.2)
 qr=$(echo /nix/store/a0z4i*-qtremoteobjects-6.9.2)
 lib=$(echo /nix/store/vfzd*/lib)
-inc=(-Icore/src -Icore/gk -Icore -I"$d" -I"$JSON_INCLUDE" -I"$SODIUM_INCLUDE" -I"$CURL_INCLUDE" -I$(echo /nix/store/22zi*/include) -I$(echo /nix/store/nnz7*/include/cpp) -I$(echo /nix/store/07sh*-source/cpp) -I$(echo /nix/store/9l5v*-source/cpp) -I$(echo /nix/store/82rs*/include/module_lib) -F"$qb/lib" -F"$qr/lib")
+inc=(-Icore/src -Icore/gk -Icore/mp -Icore -I"$d" -I"$JSON_INCLUDE" -I"$SODIUM_INCLUDE" -I"$CURL_INCLUDE" -I$(echo /nix/store/22zi*/include) -I$(echo /nix/store/nnz7*/include/cpp) -I$(echo /nix/store/07sh*-source/cpp) -I$(echo /nix/store/9l5v*-source/cpp) -I$(echo /nix/store/82rs*/include/module_lib) -F"$qb/lib" -F"$qr/lib")
 for f in QtCore QtNetwork; do inc+=("-I$qb/lib/$f.framework/Headers");done
 inc+=("-I$qr/lib/QtRemoteObjects.framework/Headers")
