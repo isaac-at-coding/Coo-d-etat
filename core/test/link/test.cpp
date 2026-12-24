@@ -209,7 +209,7 @@ void agreement(bool hurry) {
         }
     check(over == n && same == n && trouble.empty(), std::to_string(n) + (hurry ? " hurried" : "") + " matches over good, slow, lossy and Store-only links end the same on both sides " + trouble);
     // By design: two shares of a long think, the shot, the rest. What gets lost goes out again, so only without loss.
-    check(most <= 60 && sent <= 4 * turns, "at most " + std::to_string(most) + " messages in ten minutes per player, " + std::to_string(sent / turns).substr(0, 4) + " a turn where nothing is lost");
+    check(most < 85 && sent <= 5 * turns, "at most " + std::to_string(most) + " messages in ten minutes per player, " + std::to_string(sent / turns).substr(0, 4) + " a turn where nothing is lost");
 }
 
 void strangers() {
@@ -319,12 +319,19 @@ void cheats() {
 #else
             const int least = duel::kMinPartTicks;
 #endif
-            if (t.peerDue() && left < 3000) { refused = t.act({0}); if (!refused.empty()) refused = t.act(std::vector<int>((size_t)least, 0)); if (refused.empty()) parts++; else break; }
+            if (t.peerDue() && left < 3000) {
+                for (int n : {1, least, 200}) {        // a short one if it is taken, or else a long one
+                    std::vector<int> part((size_t)n, 0);
+                    part[0] = kInAimUp;
+                    if ((refused = t.act(part)).empty()) { parts++; break; }
+                }
+                if (!refused.empty()) break;
+            }
             t.step();
         }
         const double minutes = (double)(sim::now - from) / 60000;
         said = "a turn stalled part by part lasts " + std::to_string(minutes).substr(0, 3) + " min at most (" + std::to_string(parts) + " parts) " + refused;
-        return minutes < 10;
+        return parts > 1 && minutes < 10;
     });
     scene(c, 17, "", [&](Table& t, std::string& said) -> Result {
         // 6000 different messages, all signed by the peer: rounds to come, other states, leaves long ago.
@@ -457,8 +464,9 @@ void parts() {
 #ifndef COO_OLD
     Params p; p.pvp = true;
     duel::Rules r(std::string(64, 'b'), p);
-    auto body = [](int n, int key = 0) { return duel::encode(std::vector<int>((size_t)n, key)); };
-    check(r.check({0, "turn"}, body(duel::kMinPartTicks - 1)) == "too short a part" && r.check({0, "turn"}, body(duel::kMinPartTicks)).empty(), "a part that only passes time has a least length");
+    auto body = [](int n, int key = kInAimUp) { return duel::encode(std::vector<int>((size_t)n, key)); };
+    check(r.check({0, "turn"}, body(duel::kMinPartTicks - 1)) == "too short a part" && r.check({0, "turn"}, body(duel::kMinPartTicks)).empty(), "a part that only walks and aims has a least length");
+    check(r.check({0, "turn"}, body(duel::kMinPartTicks, 0)) == "a part that shows nothing", "and shows something");
     check(!r.check({0, "more"}, body(duel::kMinPartTicks)).empty(), "the first part of a turn is in its own slot");
     int n = 0;
     while (n < 100 && r.due()[0].seat == 0 && r.check(r.due()[0], body(duel::kMinPartTicks)).empty()) { r.resolve(r.due(), {body(duel::kMinPartTicks)}, {false}); n++; }
@@ -476,6 +484,34 @@ void parts() {
 
 }  // namespace
 
+// Somebody who corrects the aim with quick taps fills a message long before the turn is over: it has to go out all the same.
+void taps() {
+    std::string trouble; int turns = 0;
+    for (int press : {2, 3}) for (int seconds : {20, 60}) for (uint64_t seed : {1, 2}) {
+        tapping = press;
+        auto r = sim::playMatch(rough(400, 600, 0, 0), seed + offset, {{"teamSize", 2}, {"turnSeconds", seconds}}, 6, [](Duel& d) { COO_TUNE(d, ""); });
+        turns += r.turns; trouble += r.trouble;
+    }
+    tapping = 0;
+    check(turns > 20 && trouble.empty(), std::to_string(turns) + " turns full of quick taps go through " + trouble);
+}
+
+// The rival's turn runs like a film: it starts soon after the first key and rarely stops in mid-step, also with somebody
+// who walks and aims for seconds, and never with a bird in the air.
+void film() {
+    std::vector<double> first, step; int64_t most = 0; size_t frozen = 0; std::string trouble;
+    restless = true;
+    for (uint64_t seed = 1; seed <= 6; seed++) {
+        auto r = sim::playMatch(rough(400, 600, 0, 0), offset + 90 + seed, {{"pvp", true}, {"playerPigeons", 3}, {"enemyPigeons", 3}}, 12, [](Duel& d) { COO_TUNE(d, ""); });
+        first.insert(first.end(), r.first.begin(), r.first.end()); step.insert(step.end(), r.midStep.begin(), r.midStep.end());
+        most = std::max(most, r.worst10min); trouble += r.trouble; frozen += r.frozen.size();
+    }
+    restless = false;
+    std::sort(first.begin(), first.end());
+    const double median = first.empty() ? 99 : first[first.size() / 2] / 1000, stops = 100. * (double)std::count_if(step.begin(), step.end(), [](double x) { return x > 300; }) / (double)std::max<size_t>(1, step.size());
+    check(first.size() > 30 && median < 3 && stops < 15 && !frozen && most < 85 && trouble.empty(), "the rival's film starts " + std::to_string(median).substr(0, 3) + " s after the first key, and stops in mid-step in " + std::to_string((int)stops) + " % of " + std::to_string(first.size()) + " turns, in the air " + std::to_string(frozen) + " times, with at most " + std::to_string(most) + " messages " + trouble);
+}
+
 int main(int argc, char** argv) {
     if (argc > 1) offset = std::strtoull(argv[1], nullptr, 10);
     parts();
@@ -484,6 +520,8 @@ int main(int argc, char** argv) {
     strangers();
     cheats();
     falseSkips();
+    taps();
+    film();
     crookedHost();
     interruptions();
     printf(fails ? "%d FAILED\n" : "online play: ok\n", fails);

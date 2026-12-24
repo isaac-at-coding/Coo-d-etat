@@ -87,6 +87,8 @@ std::string MatchHost::newGame(const std::string& options) {
             settings=before->params();
         }
         auto next=std::make_shared<Duel>();
+        if(!sent_) sent_=std::make_shared<duel::Sent>();
+        next->sent=sent_;
         next->again=!!before;
         auto result=next->start(mode,invite,settings,mpNet_,dataDir_?dataDir_():std::string(),mpOutcome_);
         if(result.value("ok",false)){

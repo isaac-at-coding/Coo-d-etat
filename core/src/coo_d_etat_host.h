@@ -7,6 +7,7 @@
 
 namespace coo_d_etat {
 class Duel;
+namespace duel { class Sent; }
 class MatchHost final : public gk::Host {
     gk::HostConfig practiceConfig_;
     std::shared_ptr<Duel> duel_;
@@ -14,6 +15,7 @@ class MatchHost final : public gk::Host {
     std::function<std::string(const std::string&)> mpOutcome_;
     std::function<std::string()> dataDir_;
     std::shared_ptr<gk::Host> practice_;
+    std::shared_ptr<duel::Sent> sent_;   // online messages of all matches
     void setDuel(std::shared_ptr<Duel> next);
 public:
     MatchHost(const gk::HostConfig& cfg,std::function<std::unique_ptr<gk::mp::Net>()> mpNet,std::function<std::string(const std::string&)> mpOutcome)

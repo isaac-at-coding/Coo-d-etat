@@ -55,6 +55,24 @@ public:
     }
 };
 
+// What went out in the last ten minutes. RLN counts every message, also one that is sent again.
+class Sent {
+    std::mutex m;
+    std::deque<int64_t> at;
+    static int64_t nowMs() {
+        using namespace std::chrono;
+        return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
+    }
+public:
+    void add() { std::lock_guard<std::mutex> l(m); at.push_back(nowMs()); }
+    int count() {
+        std::lock_guard<std::mutex> l(m);
+        const int64_t now = nowMs();
+        while (!at.empty() && (now - at.front() > 600000 || at.front() > now + 1000)) at.pop_front();   // or the clock was set back
+        return (int)at.size();
+    }
+};
+
 struct Wire {
     std::mutex m;
     std::condition_variable cv;
@@ -67,6 +85,7 @@ struct Wire {
     bool threads = true, closing = false, looking = true;
     struct Out { std::string bytes, id; int64_t at = 0; int again = 0; };
     std::deque<Out> out, watched;          // not taken by the network yet; taken, not known to be out
+    std::shared_ptr<Sent> sent = std::make_shared<Sent>();   // shared by all matches of this player
     std::string trouble;                   // why the first of them isn't out ("" = no trouble)
     int64_t lookSince = -1;                // a Store query asked for (-1 = none)
     std::set<std::string> kept;            // hashes of the messages let through
@@ -158,6 +177,7 @@ class Line final : public gk::mp::Net {
             const bool ok = w->net->send(w->topic, o.bytes, why);
             l.lock();
             if (ok) {
+                w->sent->add();
                 w->out.pop_front();
                 w->trouble.clear();
                 waitMs = 1000;
@@ -226,7 +246,7 @@ public:
         w->net->subscribe(topic, [back](const std::string& b) { if (auto x = back.lock()) x->take(b); });
     }
     bool send(const std::string& topic, const std::string& bytes, std::string& why) override {
-        if (!w->threads) return w->net->send(topic, w->seal(bytes), why);
+        if (!w->threads) { const bool ok = w->net->send(topic, w->seal(bytes), why); if (ok) w->sent->add(); return ok; }
         std::lock_guard<std::mutex> l(w->m);
         if (w->out.size() >= kMaxUnsent) { why = "too many messages are waiting"; return false; }
         w->out.push_back({w->seal(bytes), "", 0, 0});
@@ -260,7 +280,13 @@ inline void noteRematch(const std::shared_ptr<Wire>& w, const gk::mp::Key& key, 
     std::string bytes = w->seal(nlohmann::json{{"note", "rematch"}, {"invite", invite}, {"sig", gk::toHex(s, sizeof s)}}.dump()), why;
     if (w->threads) { w->out.push_back({std::move(bytes), "", 0, 0}); w->cv.notify_all(); return; }
     l.unlock();
-    w->net->send(w->topic, bytes, why);
+    if (w->net->send(w->topic, bytes, why)) w->sent->add();
+}
+
+// Our messages of the last ten minutes, with those that wait for the network.
+inline int spent(const std::shared_ptr<Wire>& w) {
+    std::lock_guard<std::mutex> l(w->m);
+    return (int)w->out.size() + w->sent->count();
 }
 
 // Why our last message isn't out yet ("" = it is), and by how much the other clock is ahead (0 = fine).

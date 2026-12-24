@@ -8,6 +8,7 @@
 #include <sys/stat.h>
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <deque>
 #include <fcntl.h>
@@ -25,31 +26,71 @@ namespace coo_d_etat {
 //
 // A turn goes out in the parts that are worth seeing early: the shot the moment it is fired, with the
 // whole flight (nobody can act then, so it is certain: the sender works it out ahead), and the end of
-// the turn the moment the shooter can do nothing more. In between, a long turn shares what was done so
-// far, at most Pace::shares times. That is two to four messages a turn, against 100 per RLN epoch.
+// the turn the moment the shooter can do nothing more. Before the shot, walking and aiming go out in a few
+// pieces while they happen; thinking costs nothing. The other side shows them as one film, a moment later
+// (Duel::film). That is two to five messages a turn, against 100 per RLN epoch.
 namespace duel {
 
 constexpr const char* kGame = "coo-d-etat";
-constexpr int kProtocol = 2;           // of online matches, apart from the rules: sealed messages, parts, deadlines
+constexpr int kProtocol = 3;           // of online matches, apart from the rules: sealed messages, parts, deadlines
 constexpr size_t kMaxKeys = 4096;      // inputs in one part
 constexpr size_t kPartBytes = 3000;    // send a part before its body nears gk::mp's 4 KiB
-constexpr int kMaxParts = 12;          // parts of one turn, and
-constexpr int kMinPartTicks = 120;     // the shortest that neither fires nor ends it: no stalling part by part
+constexpr int kMaxParts = 15;          // parts of one turn, and
+constexpr int kMinPartTicks = 24;      // the shortest that neither fires nor ends it, and it has to show something:
+constexpr int kMaxOpen = 5;            // so many of those a turn. No stalling part by part.
+constexpr size_t kLongPart = 200;      // one this long doesn't count: it uses up the turn itself, and quick taps can fill a message
 constexpr int kInviteBytes = 5;        // settings, then the 32-byte room id and the secret that seals the match
 constexpr size_t kInviteHex = 2 * (kInviteBytes + 32 + kSecretBytes);
 
-// When parts are sent, and how fast the other side shows them. Presentation and timing only: any pace
-// plays with any other.
+// When parts are sent, and how the other side shows them. Presentation and timing only: any pace plays with any other.
 struct Pace {
     bool shot = true;        // a part the moment the shot is fired, flight included
-    int shareTicks = 150;    // while aiming and walking, share what is older than this...
-    int shares = 2;          // ...so many times a turn
-    int budget = 60;         // messages in ten minutes; above it a turn goes out whole
+    // The pieces of a turn before the shot. The first goes out when its first key is so many ticks old, each next one
+    // after so much more; sooner, after so many tenths of that, where the bird stands, or once it stands this long.
+    int firstTicks = 40;
+    double growth = 1.3;
+    int standing = 6;
+    int quietTicks = 10;
+    int shares = 5;          // at most so many a turn, and then one every kLongPart ticks
+    // Messages in ten minutes, of all matches and with those sent again. What the shots and the ends of turns leave of
+    // the budget is spread over the turns the match may still have, at so much damage in each; one piece a turn at
+    // least. From frugalAt on it is one at most, from bareAt on only the shot and the end of a turn go out, and from
+    // wholeAt on both in one. Nothing is ever left out: it goes along with the next message. Shots, ends of turns and what
+    // is sent again still add some fifteen until the oldest are ten minutes old: at most 85 in all.
+    // RLN lets 100 through in 600 s, for everything this Basecamp sends, other apps too.
+    int budget = 45, damage = 40, least = 1;
+    int frugalAt = 60, bareAt = 70, wholeAt = 90;
+    // The film of the rival's turn: starts so much after its first piece came in, waits up to so much longer in a
+    // pause for the rest of the next movement, and runs at double speed only this many ticks behind.
+    int holdMs = 100;
+    int waitMs = 1500;
+    int lateTicks = 240;
+    int slowTicks = 24;      // with so little left and the end not known it runs at this speed: a tenth nobody sees
+    double slow = 0.9;
+    double quick = 1.1;      // and at this one when it is late and the end is known
+    bool calm = true;        // a flight runs at its own speed until the end of the turn is known
 };
 
 inline bool finished(const CooDEtatGame& g) { return g.over() || g.phase() == Phase::VictoryDigest; }
 // Whether input counts now. While it doesn't, what happens next is certain.
 inline bool steerable(const CooDEtatGame& g) { return g.phase() == Phase::Turn || g.phase() == Phase::Retreat; }
+// Nobody hangs in the air: a picture of it can stand still.
+inline bool standing(const CooDEtatGame& g) {
+    if (!g.projectiles().empty() || !g.airdrops().empty() || (g.supply().active && !g.supply().landed)) return false;
+    for (const auto& b : g.pigeons()) if (b.alive && !b.grounded) return false;
+    return true;
+}
+// Nothing on the map moves by itself.
+inline bool resting(const CooDEtatGame& g) {
+    if (!standing(g) || g.charging() || g.hookX() >= 0) return false;
+    for (const auto& m : g.mines()) if (m.active && m.triggered) return false;
+    return true;
+}
+// The bird whose turn it is has its feet on the ground: a piece may end here.
+inline bool footing(const CooDEtatGame& g) {
+    const int i = g.activePigeonIdx();
+    return i >= 0 && g.pigeons()[(size_t)i].grounded && g.hookX() < 0 && !g.pecking() && !g.charging();
+}
 inline int inputLimit() { return kInputEnd; }
 
 // [[input, repeats], ...], with a bare input for a run of one.
@@ -107,7 +148,9 @@ public:
     CooDEtatGame g;
     std::array<bool, 2> out{false, false};
     std::vector<std::pair<int, std::vector<int>>> parts;   // (team, inputs), in the order played
+    std::vector<bool> settles;                             // that part ends the acting: a shot, or the end of the turn
     int ofTurn = 0;                                        // parts of the turn being played
+    int open = 0;                                          // those that only walked and aimed
 
     std::string slot() const { return ofTurn ? "more" : "turn"; }
     std::vector<gk::mp::Due> due() const override {
@@ -123,7 +166,11 @@ public:
         if (auto e = play(trial, keys); !e.empty()) return e;
         const bool open = !finished(trial) && trial.turnsPlayed() == g.turnsPlayed();
         if (open && ofTurn + 1 >= kMaxParts) return "too many parts";
-        if (open && trial.phase() == g.phase() && keys.size() < kMinPartTicks) return "too short a part";
+        if (open && trial.phase() == g.phase()) {
+            if (keys.size() < kMinPartTicks) return "too short a part";
+            if (std::all_of(keys.begin(), keys.end(), [](int k) { return !k; })) return "a part that shows nothing";
+            if (keys.size() < kLongPart && this->open >= kMaxOpen) return "too many parts";
+        }
         return "";
     }
     std::string resolve(const std::vector<gk::mp::Due>& d, const std::vector<nlohmann::json>& bodies,
@@ -134,8 +181,13 @@ public:
             std::string why;
             if (!decode(bodies[i], keys, why)) return why;
             const int turn = g.turnsPlayed();
+            const Phase phase = g.phase();
+            const size_t ticks = keys.size();
             if (auto e = play(g, keys); !e.empty()) return e;
-            ofTurn = g.turnsPlayed() == turn ? ofTurn + 1 : 0;
+            const bool same = g.turnsPlayed() == turn;
+            ofTurn = same ? ofTurn + 1 : 0;
+            open = same ? open + (g.phase() == phase && ticks < kLongPart) : 0;
+            settles.push_back(!same || g.phase() != Phase::Turn);
             parts.push_back({d[i].seat, std::move(keys)});
         }
         return "";
@@ -171,7 +223,7 @@ inline gk::mp::Spec mpSpec() {
 // How long a part may take, by the slot it fills. "turn" covers watching the last one back, the turn
 // and a slow network. COO_DUEL_DEADLINE_MS overrides both for tests that drive frames slowly (the live script).
 inline nlohmann::json deadlines(const Params& p) {
-    int64_t turn = 90000 + 2000LL * p.turnSeconds, more = 60000 + 1000LL * p.turnSeconds;
+    int64_t turn = 90000 + 2000LL * p.turnSeconds, more = 30000 + 1000LL * p.turnSeconds;
     if (const char* v = std::getenv("COO_DUEL_DEADLINE_MS")) { const long long ms = std::atoll(v); if (ms >= 10000) turn = more = ms; }
     return {{"*", turn}, {"turn", turn}, {"more", more}};
 }
@@ -292,9 +344,21 @@ class Duel {
     size_t agreed = 0;                     // parts after which our picture was compared with the room's game
     Tempo tempo;                           // how many ticks a frame plays
     std::vector<int> pending;              // this turn's inputs, not sent yet
-    size_t runs = 0;                       // how many runs of one key they make
-    int pendingTurn = -1, sharesLeft = 0;
-    std::deque<int64_t> sentAt;            // our messages of the last ten minutes
+    size_t bytes = 0;                      // what they take up in a message, about: "[key,times],"
+    size_t firstKey = SIZE_MAX, lastKey = 0;   // where in it the first and the last key are that show something
+    int pendingTurn = -1, shares = 0, allowed = 0;   // the turn it is of, and pieces of it sent
+    bool bare = false;                     // no messages left for pieces
+    int filmTurn = -1, stood = 0;          // the rival's turn on the screen; ticks of the present pause shown
+    bool rolling = false;                  // its first movement was shown
+    double rate = 1;                       // of the next frames: what the view asks for in a second, as a part of 30
+    // Where the film has run out, whoever is in the air still comes down: played ahead on a copy without input,
+    // for the picture only. The match itself waits for the rival's word.
+    std::unique_ptr<CooDEtatGame> ahead;
+    int rested = 0;                        // frames since nothing moves there
+    bool loose = false;                    // the bird whose turn it is was in the air too: its player may have steered it
+    int slide = 0, slideX = 0, slideY = 0; // frames left to bring it over to where it really came down
+    int64_t began = 0;                     // when both were in
+    int64_t filmFrom = 0, stoodFrom = 0;   // not before this moment; since when the end of a pause is held
     int64_t mineRound = -1, mineSince = 0; // the round we have to act in, and since when we knew
     size_t heard = 0;                      // messages the room held when it last got a new one,
     int64_t heardAt = 0, lookAt = 0, lookEvery = 0, lookedAt = 0;   // when that was, and when to ask the Store again
@@ -383,35 +447,167 @@ class Duel {
     int playback(const duel::Rules& rules, bool fast) {
         size_t behind = 0, last = 0;
         for (size_t i = shown; i < rules.parts.size(); i++) behind += last = rules.parts[i].second.size();
-        if (!(behind -= std::min(behind, consumed))) return 0;
+        if (!(behind -= std::min(behind, consumed))) { rate = 1; return 0; }
+        if (loose) return (int)behind;         // on the screen it is down already: until it is here too
         if ((returning || behind > 1800) && shown + 1 < rules.parts.size()) return (int)(behind - last);   // no film of the whole match
         const auto& [team, keys] = rules.parts[shown];
-        const int ticks = tempo.ticks(*match, consumed < keys.size() ? keys[consumed] : 0, team != side, fast);
-        if (team == side || match->phase() != Phase::Turn) return ticks;
-        size_t still = consumed;
-        while (still < keys.size() && !keys[still] && still < consumed + 8) still++;
-        const auto& bird = match->pigeons()[(size_t)std::max(0, match->activePigeonIdx())];
-        const bool standing = still == consumed + 8 && bird.grounded && !match->charging();
-        return std::max(ticks, standing ? 4 : behind > 450 ? 3 : 1);
+        const int key = consumed < keys.size() ? keys[consumed] : 0;
+        const int ticks = tempo.ticks(*match, key, team != side, fast);
+        if (team == side || fast) { rate = 1; return ticks; }
+        if (match->phase() == Phase::Turn) return film(rules, key, (int)behind);
+        ease(1);
+        // The shot, as fast as it was, while its shooter still runs for cover: sooner at the end is no use.
+        return policy.calm && rules.parts.size() == shown + 1 && rules.g.turnsPlayed() == match->turnsPlayed() ? 1 : ticks;
     }
 
-    // Sends what is pending, with everything that is certain to follow it.
-    void share(gk::mp::Player& p) {
+    // The rival walks and aims. It arrives in pieces, and looks like one film: movement runs as fast as it did on
+    // the other screen, never faster or slower. Whatever has to give, gives in the pauses, where nobody can see it.
+    int film(const duel::Rules& rules, int key, int behind) {
+        const bool settled = std::find(rules.settles.begin() + (long)shown, rules.settles.end(), true) != rules.settles.end();
+        ease(settled ? (behind > 30 ? policy.quick : 1) : behind <= policy.slowTicks ? policy.slow : 1);
+        constexpr int kSkip = 24, kBreath = 8;   // ticks a frame skips of a pause; ticks of it that stay
+        const int64_t now = nowMs();
+        if (filmTurn != match->turnsPlayed()) { filmTurn = match->turnsPlayed(); rolling = false; stood = 0; }
+        constexpr int kWind = 6;                 // ticks a frame plays before the first key while a crate still falls
+        if (!key && (!rolling || duel::resting(*match))) {
+            int pause = 0;
+            bool more = false;                 // something comes after it
+            for (size_t i = shown, k = consumed; i < rules.parts.size() && !more; i++, k = 0)
+                for (; k < rules.parts[i].second.size() && !(more = rules.parts[i].second[k] != 0); k++) pause++;
+            if (!rolling) {
+                if (!duel::resting(*match)) return std::min(pause, kWind);
+                if (!more) return std::min(pause, kSkip);
+                rolling = true;                // what came before the first key was waited through already
+                filmFrom = now + policy.holdMs;
+                return pause;
+            }
+            if (!settled && pause == 1 && more) {
+                // The last tick of a pause: is there enough film behind it?
+                if (!stoodFrom) stoodFrom = now;
+                if (!whole(rules) && now - stoodFrom < policy.waitMs) return 0;
+            }
+            stood++;
+            if (stood <= kBreath || (!settled && behind <= 90)) return 1;
+            return std::min(pause, kSkip);
+        }
+        if (now + 16 < filmFrom) return 0;
+        rolling = true;
+        stood = 0;
+        stoodFrom = 0;
+        return std::max(tempo.ticks(*match, key, false), behind > policy.lateTicks ? 2 : 1);
+    }
+
+    // Is the movement after this pause here up to its own end?
+    bool whole(const duel::Rules& rules) const {
+        int still = 0;
+        bool moves = false;
+        for (size_t i = shown, k = consumed; i < rules.parts.size(); i++, k = 0)
+            for (; k < rules.parts[i].second.size(); k++) {
+                if (rules.parts[i].second[k]) { moves = true; still = 0; }
+                else if (moves && ++still >= 2) return true;
+            }
+        return false;
+    }
+    void ease(double to) { rate += std::clamp(to - rate, -.02, .02); }
+
+    static constexpr int kSlide = 10;
+    bool landed() {
+        const int i = match->activePigeonIdx();
+        if (!loose || !ahead || i < 0) return false;
+        const auto &here = match->pigeons()[(size_t)i], &there = ahead->pigeons()[(size_t)i];
+        if (here.alive && !here.grounded && match->turnsPlayed() == ahead->turnsPlayed()) return false;
+        loose = false;
+        if (here.alive && there.alive) { slide = kSlide; slideX = there.x - here.x; slideY = there.y - here.y; }
+        return true;
+    }
+    // Once a frame of the rival's turn. dry: the match didn't move.
+    void settle(bool dry) {
+        if (slide) slide--;
+        if (ahead) {
+            // Caught up, and what a landing looks like is over too: nobody lands twice.
+            const int64_t past = match->tick() - ahead->tick();
+            const bool other = match->turnsPlayed() != ahead->turnsPlayed();
+            if (other) slide = 0;
+            if (other || (!loose && (past >= 24 || (past >= 0 && !duel::standing(*match))))) { ahead.reset(); loose = false; }
+        }
+        const int i = match->activePigeonIdx();
+        const bool flies = i >= 0 && match->pigeons()[(size_t)i].alive && !match->pigeons()[(size_t)i].grounded;
+        // A copy from before the shot knows nothing of a shooter whom it threw.
+        if (dry && duel::steerable(*match) && (ahead ? flies && !loose : !duel::standing(*match))) {
+            ahead = std::make_unique<CooDEtatGame>(*match);
+            rested = 0;
+            loose = flies;
+        }
+        if (!ahead) return;
+        bool still = duel::standing(*ahead) || ahead->phase() == Phase::Action;   // a long fall outlasts the retreat
+        for (const auto& m : ahead->mines()) still |= m.active && m.triggered && m.fuse <= 1;   // what it does depends on who walks away
+        if (still) rested++; else ahead->step(0, {});
+    }
+    bool fromAhead(size_t i) const { return ahead && (loose || (int)i != match->activePigeonIdx()); }
+    void overlay(Json& out, const gk::HostConfig& cfg) const {
+        if (!ahead && !slide) return;
+        out["settling"] = true;
+        if (!out.contains("pigeons")) return;
+        auto& birds = out["pigeons"];
+        if (const int i = match->activePigeonIdx(); slide && i >= 0) {
+            auto& b = birds[(size_t)i];
+            b["x"] = b["x"].get<int>() + slideX * slide / kSlide / kFp;
+            b["y"] = b["y"].get<int>() + slideY * slide / kSlide / kFp;
+        }
+        if (!ahead) return;
+        Json then;
+        cfg.picture(*ahead, then);
+        for (size_t i = 0; i < birds.size(); i++) {
+            if (!fromAhead(i)) continue;
+            birds[i] = then["pigeons"][i];
+            birds[i]["landedAt"] = birds[i]["landedAt"].get<int64_t>() - (ahead->tick() + rested - match->tick());   // so long ago
+        }
+        out.erase("crate");
+        if (then.contains("crate")) out["crate"] = then["crate"];
+    }
+
+    // Sends what is pending, with everything that is certain to follow it. early: the turn goes on after it, so it can
+    // wait. False: it has to, our own rules wouldn't take it yet.
+    bool share(gk::mp::Player& p, bool early) {
         std::vector<int> part = pending;
         duel::certain(*match, part);
         auto* rules = static_cast<const duel::Rules*>(p.room().game());
+        if (early && !rules->check({side, rules->slot()}, duel::encode(part)).empty()) return false;
         const size_t before = rules->parts.size();
         std::string why;
         p.act(rules->slot(), duel::encode(part), why);
         // Kept means played, even if the network refused it for now: it goes out again by itself.
         rules = static_cast<const duel::Rules*>(p.room().game());
-        if (!rules || rules->parts.size() != before + 1) { fault = "Your move wasn't accepted (" + why + ")."; return; }
-        sentAt.push_back(nowMs());
+        if (!rules || rules->parts.size() != before + 1) { fault = "Your move wasn't accepted (" + why + ")."; return true; }
         shown = before;
         consumed = pending.size();
         if (consumed == part.size()) { shown++; consumed = 0; }
         pending.clear();
-        runs = 0;
+        bytes = 0;
+        firstKey = SIZE_MAX;
+        return true;
+    }
+
+    // How many pieces of this turn may go out before the shot. The match goes on for about as many turns as it takes
+    // to bring the weaker flock down; every one of ours costs two messages anyway.
+    int allowance() const {
+        int health[2] = {0, 0};
+        for (const auto& b : match->pigeons()) if (b.alive) health[b.team] += b.hp;
+        double turns = 1 + std::min(health[0], health[1]) / double(policy.damage);
+        if (const int played = match->turnsPlayed(); played > 4) turns = std::min(turns, 600000. / (2. * (double)(nowMs() - began) / played));   // slow turns: fewer in ten minutes
+        return std::clamp((int)std::lround((policy.budget - duel::spent(wire)) / turns - 2), std::min(policy.least, policy.shares), policy.shares);
+    }
+    // Before each piece, never inside one: what is left of the ten minutes' messages.
+    void ration() {
+        const int used = duel::spent(wire);
+        if (used >= policy.frugalAt) allowed = std::min(allowed, std::max(1, shares));
+        if (used >= policy.bareAt) allowed = std::min(allowed, shares);
+        bare = used >= policy.bareAt;
+    }
+    // When the next piece goes out: soon at first, and then so that the pieces left last for a long walk.
+    int gap() const {
+        if (shares >= allowed) return (int)duel::kLongPart;     // such long ones are few
+        return (int)(policy.firstTicks * std::pow(policy.growth, std::max(0, shares - 1)));
     }
 
     // Our own turn: plays this frame's ticks and shares what is worth sharing. finished: the player gives up the rest of it.
@@ -421,23 +617,25 @@ class Duel {
     }
     // True when a part went out: what follows it is decided, or another's.
     bool step(gk::mp::Player& p, int input) {
-        const int64_t now = nowMs();
-        while (!sentAt.empty() && now - sentAt.front() > 600000) sentAt.pop_front();
-        const bool plenty = (int)sentAt.size() < policy.budget;
-        if (match->turnsPlayed() != pendingTurn) { pendingTurn = match->turnsPlayed(); sharesLeft = policy.shares; }
+        if (match->turnsPlayed() != pendingTurn) { pendingTurn = match->turnsPlayed(); shares = 0; allowed = allowance(); firstKey = SIZE_MAX; }
+        if (pending.empty()) ration();
         const Phase before = match->phase();
         advance(input);
-        if (pending.empty() || pending.back() != input) runs++;
+        if (pending.empty() || pending.back() != input) bytes += 6 + std::to_string(input).size();   // times below 100; a longer run has long earned its third digit
         pending.push_back(input);
+        if (input) { lastKey = pending.size() - 1; firstKey = std::min(firstKey, lastKey); }
         const bool over = duel::finished(*match) || match->turnsPlayed() != pendingTurn;
-        const bool full = pending.size() >= duel::kMaxKeys || runs * 13 >= duel::kPartBytes;
-        const bool fired = before == Phase::Turn && match->phase() != Phase::Turn && plenty && policy.shot;
+        const bool full = pending.size() >= duel::kMaxKeys || bytes >= duel::kPartBytes;
+        const bool fired = before == Phase::Turn && match->phase() != Phase::Turn && policy.shot && duel::spent(wire) < policy.wholeAt;
         const bool finishing = before == Phase::Retreat && !over && !duel::steerable(*match);
-        const bool ripe = match->phase() == Phase::Turn && !match->charging() && plenty && sharesLeft > 0 &&
-                          (int)pending.size() >= std::max(policy.shareTicks, duel::kMinPartTicks) && runs > 1;
+        // A piece ends with the bird on its feet, and best where it stands: there a film that has to wait looks like a
+        // player who does.
+        const int age = (int)(pending.size() - firstKey), stopped = (int)(pending.size() - 1 - lastKey);
+        const bool ripe = match->phase() == Phase::Turn && duel::footing(*match) && policy.shares && !bare && firstKey != SIZE_MAX && pending.size() >= duel::kMinPartTicks &&
+                          (age >= gap() || (stopped >= 2 && age * 10 >= gap() * policy.standing) || (shares < allowed && stopped >= policy.quietTicks));
         if (!over && !full && !fired && !finishing && !ripe) return false;
-        if (ripe) sharesLeft--;
-        share(p);
+        if (!share(p, !over && !finishing)) return false;
+        if (ripe) shares++;
         return true;
     }
 
@@ -471,6 +669,7 @@ class Duel {
         if (p.seat() != side) { fault = "This match already has two players."; return ""; }
         if (!seated) {
             seated = true;
+            began = nowMs();
             key = p.key();
             std::lock_guard<std::mutex> l(wire->m);
             wire->friendKey = r.roster()[(size_t)(1 - side)];
@@ -481,7 +680,7 @@ class Duel {
         if (shown > rules->parts.size()) { fault = "The match changed under us. Leave and start a new one."; return ""; }
         for (int budget = playback(*rules, fast); budget > 0 && shown < rules->parts.size();) {
             const auto& keys = rules->parts[shown].second;
-            while (budget > 0 && consumed < keys.size() && fault.empty()) { advance(keys[consumed++]); budget--; }
+            while (budget > 0 && consumed < keys.size() && fault.empty()) { advance(keys[consumed++]); budget--; if (landed()) budget = 0; }
             if (consumed == keys.size()) { shown++; consumed = 0; }
             if (!fault.empty()) return "";
             if (duel::steerable(*match) && rules->parts.size() == shown) break;
@@ -521,6 +720,7 @@ class Duel {
 public:
     std::string id, invite, seed;
     duel::Pace policy;
+    std::shared_ptr<duel::Sent> sent;      // what this player sent in all matches; optional
     bool again = false;                    // this match is a rematch: the other player was told
     bool threads = true;                   // off for tests in simulated time
     ~Duel() = default;
@@ -561,6 +761,7 @@ public:
     bool hosting() const { return side == 0; }
     const Params& params() const { return params_; }
     const CooDEtatGame& game() const { return *match; }
+    const Pigeon& drawn(size_t i) const { return (fromAhead(i) ? *ahead : *match).pigeons()[i]; }   // as the picture has it
     Json start(const std::string& mode, const std::string& code, Params params, const std::function<std::unique_ptr<gk::mp::Net>()>& net,
                const std::string& dataDir, const std::function<std::string(const std::string&)>& outcome = {}) {
         shared = mode == "local";
@@ -599,6 +800,7 @@ public:
             }
             auto line = std::make_unique<duel::Line>(std::move(link), duel::lineKey(place.secret.data()), threads, outcome);
             wire = line->wire();
+            if (sent) wire->sent = sent;
             live = std::make_unique<gk::mp::LivePlayer>(duel::mpSpec(), place.key, std::move(line), dataDir);
             if (mode == "join") {
                 live->with([&](gk::mp::Player& p) {
@@ -633,7 +835,11 @@ public:
             if (shared) {
                 const int turn = g.turnsPlayed();
                 for (int n = pace(input, finishedActing, fast); n-- > 0 && fault.empty() && !done() && g.turnsPlayed() == turn;) advance(finishedActing ? 0 : input);
-            } else waiting = live->with([&](gk::mp::Player& p) { return sync(p, input, finishedActing, fast); });
+            } else {
+                const int64_t before = g.tick();
+                waiting = live->with([&](gk::mp::Player& p) { return sync(p, input, finishedActing, fast); });
+                if (g.activeTeam() != side || ahead || slide) settle(g.tick() == before);
+            }
             if (!shared && !ended && duel::finished(g)) end({});   // by the rules: they name the winner
         }
         bool firstWon, secondWon;
@@ -643,7 +849,9 @@ public:
                     {"won", shared ? (firstWon || secondWon) : (side ? secondWon : firstWon)}, {"winner", firstWon ? 0 : secondWon ? 1 : -1},
                     {"why", ended && !ending.empty() ? ending : g.why()}, {"closed", !fault.empty()}, {"waiting", fault.empty() ? waiting : fault},
                     {"status", status}, {"check", {{"state", "done"}}}};
+        if (!shared) out["rate"] = std::round(rate * 100) / 100;
         cfg.picture(g, out);
+        overlay(out, cfg);
         return out;
     }
 };
