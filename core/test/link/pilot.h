@@ -6,6 +6,9 @@
 
 namespace coo_d_etat {
 
+// How long they think: 1 = 0.8 to 3.3 s of looking and 0.5 to 3.7 s along the aim. A slow one hurries when the clock runs out.
+inline double thinking = 1;
+
 class Pilot {
     uint64_t seed;
     int turn = -1, step = 0, left = 0;
@@ -16,13 +19,13 @@ class Pilot {
         auto in = [&](int lo, int hi) { return lo + (int)(r() % (uint64_t)(hi - lo + 1)); };
         step = 0; left = 0; fired = false;
         sleepy = in(0, 19) == 0;             // one turn in twenty runs out
-        look = in(25, 100);                  // 0.8 to 3.3 s
+        look = (int)(thinking * in(25, 100));                  // 0.8 to 3.3 s
         walk = in(0, 3) ? in(10, 70) : 0;
         dir = in(0, 1) ? 1 : -1;
         static const int slots[] = {0, 0, 0, 0, 1, 1, 2, 3, 6, 9};
         slot = slots[in(0, 9)];
         deg = in(5, 70);
-        settle = in(15, 110);                // looking along the aim: 0.5 to 3.7 s
+        settle = (int)(thinking * in(15, 110));                // looking along the aim: 0.5 to 3.7 s
         power = in(35, 95);
         away = in(20, 80);
         // Usually turn towards the nearest rival.
@@ -40,6 +43,7 @@ public:
         const auto& me = g.pigeons()[(size_t)idx];
         if (g.phase() == Phase::Retreat) return away-- > 0 ? (face > 0 ? kInLeft : kInRight) : 0;
         if (g.phase() != Phase::Turn) return 0;
+        if (g.turnTicks() < 150 && thinking > 1 && !sleepy) look = walk = settle = 0;
         if (look-- > 0 || sleepy) return 0;
         if (walk-- > 0) return dir > 0 ? kInRight : kInLeft;
         if ((int)g.activeWeapon() != slot && step == 0) { step = 1; return kDropBase + 2 * kW + slot; }

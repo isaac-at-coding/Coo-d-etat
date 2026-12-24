@@ -5,6 +5,7 @@
 #include "tune.h"
 #include <map>
 #include <memory>
+#include <utility>
 
 namespace sim {
 
@@ -27,7 +28,7 @@ struct Report {
     int turns = 0;
     int64_t ticks = 0, lengthMs = 0, connectMs = 0, joinMs = 0;   // from the join until the host plays; until the joiner is in
     double before = 0, between = 0, after = 0;   // idle by what was seen last: nothing of this turn, some of it, the shot
-    std::vector<double> idle, longest, shotDelay, handover, gap;   // ms, one entry per turn (idle: per rival turn)
+    std::vector<double> idle, longest, shotDelay, handover, rival;   // ms, one entry per turn (idle: per rival turn)
     int64_t looks = 0, messages[2] = {0, 0}, bytes[2] = {0, 0}, largest = 0, worst10min = 0;
     uint32_t hash[2] = {0, 0};
     int winner[2] = {-2, -2};
@@ -143,8 +144,11 @@ inline Report playMatch(const Conditions& c, uint64_t seed, const nlohmann::json
     rep.turns = played;
     rep.ticks = seat[0].duel->game().tick();
     rep.lengthMs = now - begin - 5000 - rep.connectMs;
+    int64_t before = -1;                   // the tick the turn before ended at
     for (auto& t : turns) {
         if (t.end < 0) continue;
+        const int64_t start = std::exchange(before, t.end);
+        if (const auto& w = seat[1 - t.team].shown; start >= 0 && w.count(start) && w.count(t.end)) rep.rival.push_back((double)(w.at(t.end) - w.at(start)));
         const auto &actor = seat[t.team].shown, &watcher = seat[1 - t.team].shown;
         if (t.shot >= 0 && actor.count(t.shot) && watcher.count(t.shot)) rep.shotDelay.push_back((double)(watcher.at(t.shot) - actor.at(t.shot)));
         if (actor.count(t.end) && watcher.count(t.end)) rep.handover.push_back((double)(watcher.at(t.end) - actor.at(t.end)));
