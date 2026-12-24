@@ -220,6 +220,7 @@ Item {
             }
         }
     }
+    Banter { anchors.fill:parent; game:hud.game; world:hud.world; tags:hud.tags }
     component ControlChip: Rectangle {
         id: chip
         property string label
