@@ -422,7 +422,7 @@ void CooDEtatGame::startTurn(uint8_t team) {
     weapon_ = Weapon::Poozooka;
     shotsLeft_ = 1;
     aiPlanned_ = false;
-    aiWait_ = 15;
+    aiWait_ = 6;
 
     // Gradual wind shift between turns (-3..+3), clamped to [-12, 12]
     if (turnsPlayed_ > 0) {
@@ -557,7 +557,7 @@ void CooDEtatGame::finishAttack() {
     charging_=false; charge_=0;
     if(pigeons_[activePigeon_].alive && (activeTeam_==0 || params_.pvp)){
         phase_=Phase::Retreat; turnTicks_=3*kTickHz;
-    } else { phase_=Phase::Settle; settleTicks_=18; }
+    } else { phase_=Phase::Settle; settleTicks_=8; }
 }
 
 void CooDEtatGame::releaseHook() {
