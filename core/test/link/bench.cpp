@@ -1,9 +1,6 @@
 // What an online match costs and how long each player waits, over a simulated link.
 // usage: bench [matches per line] [policy]
 #include "match.h"
-#ifdef COO_TUNE
-#include "tune.h"
-#endif
 #include <cmath>
 #include <cstdio>
 

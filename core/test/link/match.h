@@ -2,6 +2,7 @@
 // One whole online match in simulated time, and what it felt like on each side.
 #include "sim.h"
 #include "pilot.h"
+#include "tune.h"
 #include <map>
 #include <memory>
 
@@ -83,7 +84,7 @@ inline Report playMatch(const Conditions& c, uint64_t seed, const nlohmann::json
                 s.nextFrame = std::max(s.nextFrame + 33, now);
                 const CooDEtatGame& g = s.duel->game();
                 const int key = g.activeTeam() == s.side && !s.last.is_null() && s.last["waiting"] == "" ? (*s.pilot)(g) : 0;
-                s.last = s.duel->frame(key, cfg);
+                s.last = drawn(*s.duel, key, cfg);
                 const int64_t t = g.tick();
                 if (!s.last["closed"].get<bool>()) {
                     for (int64_t k = s.lastTick + 1; k <= t; k++) s.shown[k] = now;

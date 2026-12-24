@@ -2,9 +2,6 @@
 // freeze or flood the other side, and a match goes on after a lost connection or a restart.
 // With -DCOO_OLD it compiles against 0.8.0, to see which of these holes that version had.
 #include "match.h"
-#ifdef COO_TUNE
-#include "tune.h"
-#endif
 #include <cstdio>
 #include <filesystem>
 using namespace coo_d_etat;
@@ -76,7 +73,7 @@ struct Table {
         if (sim::now >= nextTick) { sim::Player::tickAll(); nextTick = sim::now + 1000; }
         if (duel) {
             const auto& g = duel->game();
-            last = duel->frame(g.activeTeam() == side && !last.is_null() && last["waiting"] == "" ? me(g) : 0, cfg);
+            last = drawn(*duel, g.activeTeam() == side && !last.is_null() && last["waiting"] == "" ? me(g) : 0, cfg);
         }
         if (peer && honest) peerPlays();
     }
@@ -334,7 +331,7 @@ void crookedHost() {
         gk::HostConfig cfg; cfg.picture = [](const gk::Game&, json&) {};
         guest.start("join", place.invite(room), {}, [&] { return std::unique_ptr<gk::mp::Net>(std::make_unique<sim::Link>(net)); }, "");
         json last;
-        for (int i = 0; i < 30 * 30; i++) { sim::now += 33; net->run(); if (i % 30 == 0) sim::Player::tickAll(); last = guest.frame(0, cfg); if (last["closed"] == true) break; }
+        for (int i = 0; i < 30 * 30; i++) { sim::now += 33; net->run(); if (i % 30 == 0) sim::Player::tickAll(); last = drawn(guest, 0, cfg); if (last["closed"] == true) break; }
         check(last["closed"] == true, std::string(kind ? "a room with other rules than its invite" : "a room that gives a turn 1 ms") + " is refused: " + last["waiting"].get<std::string>());
     }
 #endif

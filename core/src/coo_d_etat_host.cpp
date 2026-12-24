@@ -103,8 +103,8 @@ std::string MatchHost::call(const std::string& method,const std::vector<std::str
         }
         if(method=="frame"){
             auto raw=json::parse(args.size()>1?args[1]:"{}",nullptr,false);
-            const bool skip=raw.is_object() && raw.contains("skip") && raw["skip"]==true;
-            return duel->frame(std::max(0,practiceConfig_.input(raw)),practiceConfig_,skip).dump();
+            auto on=[&](const char* k){return raw.is_object() && raw.contains(k) && raw[k].is_boolean() && raw[k].get<bool>();};
+            return duel->frame(std::max(0,practiceConfig_.input(raw)),on("done"),on("fast"),practiceConfig_).dump();
         }
         if(method=="abandon"){
             duel->leave();

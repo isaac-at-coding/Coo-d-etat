@@ -1,11 +1,17 @@
 #pragma once
-// The policies the bench compares, by name.
+// What the tests set on a match, and the policies the bench compares, by name.
 #include <string>
+
+#ifdef COO_TUNE
 template <class D> void tune(D& d, const std::string& policy) {
-    d.threads = false;
-    if (policy == "whole") { d.pace.shot = false; d.pace.shares = 0; }        // one message a turn, as before
-    else if (policy == "shot") d.pace.shares = 0;                             // the shot, then the end
-    else if (policy == "one") d.pace.shares = 1;
-    else if (policy == "three") { d.pace.shares = 3; d.pace.shareTicks = 120; }
-    else if (policy == "stream") { d.pace.shares = 9; d.pace.shareTicks = 60; d.pace.budget = 1000; }
+    d.threads = false;                                                        // simulated time has one thread
+    if (policy == "whole") { d.policy.shot = false; d.policy.shares = 0; }    // one message a turn
+    else if (policy == "shot") d.policy.shares = 0;                           // the shot, then the end
+    else if (policy == "one") d.policy.shares = 1;
+    else if (policy == "three") { d.policy.shares = 3; d.policy.shareTicks = 120; }
+    else if (policy == "stream") { d.policy.shares = 9; d.policy.shareTicks = 60; d.policy.budget = 1000; }
 }
+template <class D, class C> auto drawn(D& d, int input, const C& cfg) { return d.frame(input, false, false, cfg); }
+#else
+template <class D, class C> auto drawn(D& d, int input, const C& cfg) { return d.frame(input, cfg); }   // 0.8.0
+#endif

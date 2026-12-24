@@ -3,6 +3,7 @@
 #include "board.h"
 #include "mp.h"
 #include "line.h"
+#include "tempo.h"
 #include <sodium.h>
 #include <sys/stat.h>
 #include <algorithm>
@@ -288,7 +289,7 @@ class Duel {
     bool resumed = false, returning = false;   // back in a match after a restart; and not caught up yet
     size_t shown = 0, consumed = 0;        // the room's parts shown, and inputs shown of the next one
     size_t agreed = 0;                     // parts after which our picture was compared with the room's game
-    int halves = 0;                        // playback runs in half ticks a frame
+    Tempo tempo;                           // how many ticks a frame plays
     std::vector<int> pending;              // this turn's inputs, not sent yet
     size_t runs = 0;                       // how many runs of one key they make
     int pendingTurn = -1, sharesLeft = 0;
@@ -302,6 +303,10 @@ class Duel {
     std::string ending;                    // why it ended, when the rules don't say
     bool ended = false;
 
+    // Ticks to play now for the player at this keyboard. Finished: the rest of the turn runs off.
+    int pace(int input, bool finishedActing, bool fast) {
+        return finishedActing && Tempo::mayFinish(*match) ? Tempo::kDone : tempo.ticks(*match, input, false, fast);
+    }
     bool done() const { return ended || duel::finished(*match); }
     void advance(int input) {
         auto error = match->step(input, {});
@@ -368,30 +373,21 @@ class Duel {
         return false;
     }
 
-    // How many ticks this frame plays of what has been decided. The rival's walking and aiming runs faster
-    // the further behind we are, standing about hardly at all; what everybody came to see runs in full.
-    int playback(const duel::Rules& rules, bool skip) {
+    // How many ticks this frame plays of what has been decided. Tempo knows what is worth watching;
+    // the rival's standing about is not, and the further behind we are, the less so.
+    int playback(const duel::Rules& rules, bool fast) {
         size_t behind = 0, last = 0;
         for (size_t i = shown; i < rules.parts.size(); i++) behind += last = rules.parts[i].second.size();
         if (!(behind -= std::min(behind, consumed))) return 0;
-        const auto& [team, keys] = rules.parts[shown];
-        const bool open = rules.g.turnsPlayed() == match->turnsPlayed() && rules.g.phase() == Phase::Turn;   // the rival is still at it
-        int speed = 2;
         if ((returning || behind > 1800) && shown + 1 < rules.parts.size()) return (int)(behind - last);   // no film of the whole match
-        if (team == side) return 1;
-        if (skip) speed = 8;
-        else if (match->phase() == Phase::Action) speed = behind > 450 ? 3 : 2;
-        else if (match->phase() != Phase::Turn) speed = 3;
-        else {
-            size_t still = consumed;
-            while (still < keys.size() && !keys[still] && still < consumed + 8) still++;
-            const auto& bird = match->pigeons()[(size_t)std::max(0, match->activePigeonIdx())];
-            speed = still == consumed + 8 && bird.grounded && !match->charging() && behind > 30 ? 8 : open && behind < 200 ? 2 : behind < 450 ? 4 : 6;
-        }
-        halves += speed;
-        const int ticks = halves / 2;
-        halves %= 2;
-        return ticks;
+        const auto& [team, keys] = rules.parts[shown];
+        const int ticks = tempo.ticks(*match, consumed < keys.size() ? keys[consumed] : 0, team != side, fast);
+        if (team == side || match->phase() != Phase::Turn) return ticks;
+        size_t still = consumed;
+        while (still < keys.size() && !keys[still] && still < consumed + 8) still++;
+        const auto& bird = match->pigeons()[(size_t)std::max(0, match->activePigeonIdx())];
+        const bool standing = still == consumed + 8 && bird.grounded && !match->charging();
+        return std::max(ticks, standing ? 4 : behind > 450 ? 3 : 1);
     }
 
     // Sends what is pending, with everything that is certain to follow it.
@@ -413,29 +409,35 @@ class Duel {
         runs = 0;
     }
 
-    void steer(gk::mp::Player& p, int input) {
+    // Our own turn: plays this frame's ticks and shares what is worth sharing. finished: the player gives up the rest of it.
+    void steer(gk::mp::Player& p, int input, bool finished, bool fast) {
+        for (int n = pace(input, finished, fast); n-- > 0 && fault.empty();)
+            if (step(p, finished ? 0 : input)) return;
+    }
+    // True when a part went out: what follows it is decided, or another's.
+    bool step(gk::mp::Player& p, int input) {
         const int64_t now = nowMs();
         while (!sentAt.empty() && now - sentAt.front() > 600000) sentAt.pop_front();
-        const bool plenty = (int)sentAt.size() < pace.budget;
-        if (match->turnsPlayed() != pendingTurn) { pendingTurn = match->turnsPlayed(); sharesLeft = pace.shares; }
+        const bool plenty = (int)sentAt.size() < policy.budget;
+        if (match->turnsPlayed() != pendingTurn) { pendingTurn = match->turnsPlayed(); sharesLeft = policy.shares; }
         const Phase before = match->phase();
         advance(input);
         if (pending.empty() || pending.back() != input) runs++;
         pending.push_back(input);
         const bool over = duel::finished(*match) || match->turnsPlayed() != pendingTurn;
         const bool full = pending.size() >= duel::kMaxKeys || runs * 13 >= duel::kPartBytes;
-        const bool fired = before == Phase::Turn && match->phase() != Phase::Turn && plenty && pace.shot;
+        const bool fired = before == Phase::Turn && match->phase() != Phase::Turn && plenty && policy.shot;
         const bool finishing = before == Phase::Retreat && !over && !duel::steerable(*match);
         const bool ripe = match->phase() == Phase::Turn && !match->charging() && plenty && sharesLeft > 0 &&
-                          (int)pending.size() >= std::max(pace.shareTicks, duel::kMinPartTicks) && runs > 1;
-        if (over || full || fired || finishing || ripe) {
-            if (ripe) sharesLeft--;
-            share(p);
-        }
+                          (int)pending.size() >= std::max(policy.shareTicks, duel::kMinPartTicks) && runs > 1;
+        if (!over && !full && !fired && !finishing && !ripe) return false;
+        if (ripe) sharesLeft--;
+        share(p);
+        return true;
     }
 
     // Everything the network side needs, under the player's lock. Returns the waiting text.
-    std::string sync(gk::mp::Player& p, int input, bool skip) {
+    std::string sync(gk::mp::Player& p, int input, bool finished, bool fast) {
         gk::mp::Room& r = p.room();
         int64_t ahead = 0;
         const std::string trouble = duel::trouble(wire, ahead);
@@ -466,7 +468,7 @@ class Duel {
 
         auto* rules = static_cast<const duel::Rules*>(r.game());
         if (shown > rules->parts.size()) { fault = "The match changed under us. Leave and start a new one."; return ""; }
-        for (int budget = playback(*rules, skip); budget > 0 && shown < rules->parts.size();) {
+        for (int budget = playback(*rules, fast); budget > 0 && shown < rules->parts.size();) {
             const auto& keys = rules->parts[shown].second;
             while (budget > 0 && consumed < keys.size() && fault.empty()) { advance(keys[consumed++]); budget--; }
             if (consumed == keys.size()) { shown++; consumed = 0; }
@@ -474,7 +476,6 @@ class Duel {
             if (duel::steerable(*match) && rules->parts.size() == shown) break;
         }
         if (shown < rules->parts.size()) return "";
-        halves = 0;
         returning = false;
         if (pending.empty() && agreed != shown) {
             agreed = shown;
@@ -485,7 +486,7 @@ class Duel {
         for (auto& d : r.due()) {
             if (d.seat == side) {
                 if (mineRound != r.round()) { mineRound = r.round(); mineSince = nowMs(); }
-                steer(p, input);
+                steer(p, input, finished, fast);
                 return "";
             }
             // The rival is due. Past the deadline, the match is ours (two players: a skip is an exit).
@@ -508,7 +509,7 @@ class Duel {
 
 public:
     std::string id, invite, seed;
-    duel::Pace pace;
+    duel::Pace policy;
     bool threads = true;                   // off for tests in simulated time
     ~Duel() = default;
     void leave() {
@@ -587,14 +588,16 @@ public:
         return {{"ok", true}, {"gameId", id}, {"params", params_.toJson()}, {"duel", as}, {"side", side},
                 {"nameSeed", seed.substr(0, 7)}, {"claimable", false}, {"invite", shared || side ? "" : invite}};
     }
-    // skip: run through the rival's turn. Nobody else is asked, nothing is sent.
-    Json frame(int input, const gk::HostConfig& cfg, bool skip = false) {
+    // finished: the player gives up the rest of the turn. fast: winds forward what is only watched.
+    Json frame(int input, bool finishedActing, bool fast, const gk::HostConfig& cfg) {
         std::lock_guard<std::mutex> lock(gameMutex);
         auto& g = *match;
         std::string waiting;
         if (!done() && fault.empty()) {
-            if (shared) advance(input);
-            else waiting = live->with([&](gk::mp::Player& p) { return sync(p, input, skip); });
+            if (shared) {
+                const int turn = g.turnsPlayed();
+                for (int n = pace(input, finishedActing, fast); n-- > 0 && fault.empty() && !done() && g.turnsPlayed() == turn;) advance(finishedActing ? 0 : input);
+            } else waiting = live->with([&](gk::mp::Player& p) { return sync(p, input, finishedActing, fast); });
             if (!shared && !ended && duel::finished(g)) end({});   // by the rules: they name the winner
         }
         bool firstWon, secondWon;
