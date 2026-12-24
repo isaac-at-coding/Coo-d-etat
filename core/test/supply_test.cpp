@@ -47,7 +47,7 @@ int main(){
     b.x=a.x+14*kFp; b.y=a.y;
     assert(g.step(pick(Weapon::WingSlap),{}).empty());
     assert(g.step(kInFire,{}).empty());
-    assert(b.vx>0 && b.hp==full-5 && g.phase()==Phase::Retreat && g.turnTicks()==90 && g.craters().empty());
+    assert(b.vx>0 && b.hp==full-5 && g.phase()==Phase::Retreat && g.turnTicks()==60 && g.craters().empty());
     CooDEtatGame j(seed,p);
     auto& jumper=const_cast<Pigeon&>(j.pigeons()[j.activePigeonIdx()]);
     int y=jumper.y, high=y;

@@ -587,7 +587,7 @@ bool CooDEtatGame::clearRun(int x, int y, int dir) const {
 void CooDEtatGame::finishAttack() {
     charging_=false; charge_=0;
     if(pigeons_[activePigeon_].alive && (activeTeam_==0 || params_.pvp)){
-        phase_=Phase::Retreat; turnTicks_=3*kTickHz;
+        phase_=Phase::Retreat; turnTicks_=2*kTickHz;
     } else { phase_=Phase::Settle; settleTicks_=8; }
 }
 

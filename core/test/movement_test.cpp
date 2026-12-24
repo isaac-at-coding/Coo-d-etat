@@ -40,9 +40,9 @@ int main(){
     assert(h.weaponAmmo(0,Weapon::Mine)==2);
     assert(h.step(selectTool(Weapon::WingSlap),{}).empty());
     assert(h.step(kInFire,{}).empty());
-    assert(h.phase()==Phase::Retreat && h.turnTicks()==90);
-    for(int i=0;i<90;i++) {
-        assert(h.phase()==Phase::Retreat && h.turnTicks()==90-i);
+    assert(h.phase()==Phase::Retreat && h.turnTicks()==60);
+    for(int i=0;i<60;i++) {
+        assert(h.phase()==Phase::Retreat && h.turnTicks()==60-i);
         assert(h.step(i<4?kInLeft:(i%2?kInFire:0),{}).empty());
     }
     assert(h.phase()!=Phase::Retreat && h.pigeons()[a].x!=x && h.weaponAmmo(0,Weapon::Mine)==2);
