@@ -94,8 +94,13 @@ CooShell {
     // A new turn ends the calm for a moment too: long enough for every bird to stand straight again.
     property int calmAfter: 0
     onCalmChanged: if(!calm) calmFrom=-1
+    // Pictures since the match last moved: online it stands still while the other player decides.
+    readonly property int matchTick: fr?.tick ?? 0
+    property int movedAt: 0
+    onMatchTickChanged: movedAt=frameNo
+    readonly property int stalled: Math.max(0,Math.min(40,frameNo-movedAt-3))
     onFrameNoChanged: if(calm && calmFrom<0 && frameNo>=calmAfter) calmFrom=frameNo
-    onScreenChanged: if(screen==="starting") { calmFrom=-1; calmAfter=0; calledAt=-1000 }
+    onScreenChanged: if(screen==="starting") { calmFrom=-1; calmAfter=movedAt=0; calledAt=-1000 }
     onTurnNoChanged: {
         calmFrom=-1; calmAfter=frameNo+5
         if(screen==="play" && fr && (localDuel || st.activeTeam===side)) { calledTeam=st.activeTeam; calledAt=frameNo }
@@ -855,7 +860,7 @@ CooShell {
                     BirdPose {
                         anchors.fill:parent
                         visible: (!!entry.alive && !entry.inRocket) || fallOut.running
-                        bird:entry; slot:index; tick:root.fr?.tick || 0; clock:root.frameNo; calmFrom:root.calmFrom
+                        bird:entry; slot:index; tick:root.fr?.tick || 0; clock:root.frameNo; calmFrom:root.calmFrom; stalled:root.stalled
                         pondering:root.rivalThinking && root.st.activePigeon===index
                         calledAt:entry.team===root.calledTeam ? root.calledAt : -1000
                         waiting:root.st.activePigeon!==index

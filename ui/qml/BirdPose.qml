@@ -20,7 +20,14 @@ Item {
     property int calmFrom:-1               // frame since when nothing happens on the board, -1: something does
     property bool pondering:false          // the active bird of a rival who is making up their mind
     property int calledAt:-1000            // frame at which this flock's turn began
-    readonly property int age: tick-(bird.landedAt ?? -100)
+    // A landing goes on by the wall clock when the match stands still in the middle of it, and never starts over.
+    property int stalled:0                 // pictures since the last tick, up to 40
+    readonly property int landedAt:bird.landedAt ?? -100
+    property int over:0
+    onLandedAtChanged: over=0
+    onStalledChanged: if(stalled>over) over=stalled
+    readonly property bool lying:!!bird.knocked && over<30
+    readonly property int age: tick-landedAt+over
     readonly property bool impact: !!bird.grounded && age>=0 && age<22 && bird.anim===0
     readonly property int quarter: Math.round((bird.landingAngle||0)/90)
     readonly property bool head: Math.abs(quarter)%4===2
@@ -29,14 +36,14 @@ Item {
     readonly property real release: Math.min(1,Math.max(0,(age-(head?10:6))/(head?9:10)))
     readonly property real pop: impact ? Math.sin(release*Math.PI) : 0
     readonly property real squash: impact ? (head?.12:side?.35:.27)*Math.max(0,1-age/(side?10:6)) : 0
-    readonly property bool idle: waiting && bird.anim===0 && bird.grounded && !impact && !bird.knocked
+    readonly property bool idle: waiting && bird.anim===0 && bird.grounded && !impact && !lying
     // Independent local rhythms avoid a wave of synchronised gestures.
     readonly property int seed: Math.floor(Math.random()*100000)
     readonly property int span:149+seed%109
     readonly property int beat:(now+seed)%span
     readonly property int cycle:Math.floor((now+seed)/span)
     readonly property int glanceBeat:(clock+Math.floor(seed/7))%(80+seed%147)
-    readonly property bool resting:(waiting || tool>=0 && !charging && !drilling) && bird.anim===0 && bird.grounded && !impact && !bird.knocked
+    readonly property bool resting:(waiting || tool>=0 && !charging && !drilling) && bird.anim===0 && bird.grounded && !impact && !lying
     // Small scenes, each bird at its own time. They begin only once it has been calm. When the calm ends the scene
     // stops where it is and the pose goes back to normal within four frames, so nothing jumps.
     // 1 peck, 2 preen, 3 ruffle, 4 stretch, 5 look up, 6 look round, 7 hop, 8 wing to the chin, 9 look along the aim,
