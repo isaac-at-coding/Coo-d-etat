@@ -53,8 +53,6 @@ CooShell {
         else if(mayFinish) endHold.restart()
     }
     onMayFinishChanged: if(!mayFinish) endHold.stop()
-    // Aiming goes one step per tap, and turns on if the key stays down.
-    function turning(name,down) { return tapped(name) || (down && Date.now()-(taps[name]?.since||0)>150) }
     function assignNames(birds) {
         const pools = [["Marie Antoinest", "Mikhail Gorbachirp", "Cleoflapper", "Liz Crust", "Cooligula", "Richard the Bird", "King Breadward", "Margaret Hatcher", "Boris Swanson", "King Owl-fonso", "Mitch McCawnell", "Nancy Peloafsi", "Cluck Schumer", "Ted Coos", "Gavin Coosom", "Scott Pheasant", "Emperor Birdinand", "John Flock"], ["Oliver Crumbwell", "Fidel Castcrow", "Joseph Starling", "Genghis Crumb", "Nayib Beak-ele", "Michael Coolins", "Captain Cawvalho", "Teddy Roostevelt", "Guy Hawkes", "Martin Coother", "Birdie Sanders", "Hal Wingey", "Julian Aswange", "Eric Coos", "Nick Szacrow", "Edward Crowden", "Heron Swartz"]]
         let seed=parseInt(info?.nameSeed||"0",16)
@@ -101,7 +99,7 @@ CooShell {
         if (root.pulse) root.kNextWep=false
         return {
             left: root.kLeft || root.tapped("left"), right: root.kRight || root.tapped("right"),
-            aimUp: root.turning("aimUp",root.kAimUp), aimDown: root.turning("aimDown",root.kAimDown), fast: root.kFast,
+            aimUp: root.kAimUp || root.tapped("aimUp"), aimDown: root.kAimDown || root.tapped("aimDown"), fast: root.kFast,
             jump: root.kJump || root.tapped("jump"), fire: (root.kFire || root.tapped("fire") || ((root.selected===7 || root.selected===8) && root.fr.tick<root.toolPressUntil)) && !cycling && root.selected!==5, nextWep: root.pulse, action: root.kAction
         }
     }
@@ -359,8 +357,8 @@ CooShell {
         const projs = f.projectiles || []
         if (projs.length > 0) return projs[0].x+ahead(projs[0].vx,90)
         if (aftermath) return thrown().x
-        const ads = f.airdrops || []
-        if (ads.length > 0) return ads[0].x
+        const run = (f.airdrops || []).find(a=>a.loaded)
+        if (run) return run.target
         const pgs = f.pigeons || []
         const ap = root.st.activePigeon
         if (ap !== undefined && ap >= 0 && ap < pgs.length && pgs[ap].alive) return pgs[ap].x
@@ -638,7 +636,7 @@ CooShell {
             width: root.rw
             height: root.rh
             readonly property bool rival: root.rivalTurn && root.st.phase===0
-            readonly property bool tracking: !!(root.fr && ((root.fr.projectiles||[]).length || (root.fr.airdrops||[]).length))
+            readonly property bool tracking: !!(root.fr && ((root.fr.projectiles||[]).length || (root.fr.airdrops||[]).some(a=>a.loaded)))
             readonly property bool widen: rival && !tracking && (
                 Math.abs(root.cameraFocusX()-root.lastX)*screenBox.baseK*root.zoom > screenBox.width*.41 ||
                 Math.abs(root.cameraFocusY()-root.lastY)*screenBox.baseK*root.zoom > screenBox.height*.37)
@@ -956,7 +954,7 @@ CooShell {
                             x:(index-2)*25*entry.dir-width/2
                             y:Math.abs(index-2)*5-height/2
                             flying:true; clock:root.frameNo+index*4; mirrored:entry.dir<0
-                            dark:root.st.activeTeam===1
+                            dark:entry.team===1
                         }
                     }
                 }

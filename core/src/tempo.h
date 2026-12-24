@@ -6,18 +6,14 @@ namespace coo_d_etat {
 // How many ticks one frame (1/30 s) plays. The rules only count ticks, so this changes how long a
 // match takes to watch and nothing else: same inputs, same ticks, same hash, same record.
 //   1  a player acts, or something is about to happen or just did
-//   2  it is on its way: a shot in the air, a bird falling, a walk across the map, the other side's turn
+//   2  it is on its way: a shot in the air, a bird falling, the other side's turn
 //   3  nothing moves
-// The clock of a player who is deciding or aiming is never touched.
+// The time of a player who is acting is never touched.
 class Tempo {
     static constexpr int kSoon=9;            // ticks of warning before a blast or a landing
-    static constexpr int kStride=5;          // a walk picks up after this many ticks, so a tap stays a step
-    static constexpr int kReact=24;          // a walk slows down this long before a drop or a mine
-    static constexpr int kDrop=20;           // pixels down that count as one
     static constexpr int kPatience=18;       // a retreat nobody uses runs off after this many
-    static constexpr int kClockSafe=8*kTickHz; // the end of the turn clock always runs in real time
     static constexpr int kLanding=18;        // long enough to see a bird land on its head
-    int64_t walkFrom=-1, idleFrom=-1;
+    int64_t idleFrom=-1;
 
     // Plays a copy ahead without input: does anything blow up, land or die within n ticks?
     static bool soon(const CooDEtatGame& g,int n){
@@ -30,18 +26,6 @@ class Tempo {
                 const auto &now=g.pigeons()[i], &then=ahead.pigeons()[i];
                 if(now.alive!=then.alive || (then.landedAt!=now.landedAt && then.knocked)) return true;
             }
-        }
-        return false;
-    }
-    // Walks a copy on: does it lose the ground, or set off a mine, before the player could react?
-    static bool edgeAhead(const CooDEtatGame& g,int input){
-        CooDEtatGame ahead=g;
-        const int who=g.activePigeonIdx();
-        const auto& to=ahead.pigeons()[who];
-        const auto from=g.pigeons()[who];
-        for(int n=kReact;n>0 && !ahead.over() && ahead.activePigeonIdx()==who;n--){
-            ahead.step(input,{});
-            if(!to.alive || (!to.grounded && to.y-from.y>kDrop*kFp) || mineTicking(ahead)) return true;
         }
         return false;
     }
@@ -76,14 +60,7 @@ public:
         if(phase==Phase::VictoryDigest || g.over()) return 1;
         const bool idle=phase==Phase::Retreat && input<=0;
         if(!idle) idleFrom=-1; else if(idleFrom<0) idleFrom=g.tick();
-        const auto* me=g.activePigeonIdx()>=0 ? &g.pigeons()[g.activePigeonIdx()] : nullptr;
-        const bool walk=acting(g) && me && me->grounded && (input==kInLeft || input==kInRight);
-        if(!walk) walkFrom=-1; else if(walkFrom<0) walkFrom=g.tick();
-
-        if(!watching && acting(g) && (!idle || g.tick()-idleFrom<kPatience)){
-            const bool stride=walk && g.tick()-walkFrom>=kStride && !mineTicking(g) && (phase==Phase::Retreat || g.turnTicks()>kClockSafe);
-            return stride && !edgeAhead(g,input) ? 2 : 1;
-        }
+        if(!watching && acting(g) && (!idle || g.tick()-idleFrom<kPatience)) return 1;
         if(fast) return kFast;
         if(phase==Phase::Turn) return 2;
         for(const auto& p:g.projectiles()){
