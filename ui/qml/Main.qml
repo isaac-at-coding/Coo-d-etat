@@ -345,6 +345,7 @@ CooShell {
             if (k===Qt.Key_Escape || k===Qt.Key_P || k===Qt.Key_H) paused=false
             return true
         }
+        if(down && k===Qt.Key_Escape && targeting){ choose(0); return true }
         if(down && k===Qt.Key_Escape){ clearKeys(); guide=false; paused=true; return true }
         if((targeting || targetSlot===5) && down && k===Qt.Key_R){ reverseDrop=!reverseDrop; return true }
         if(down && k>=Qt.Key_1 && k<=Qt.Key_9) { choose(k-Qt.Key_1); return true }

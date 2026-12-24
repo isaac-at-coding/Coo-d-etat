@@ -116,7 +116,7 @@ Rectangle {
         }
         Text {x:30;y:setup.joining?192:465;width:setup.joining?400:290;wrapMode:Text.Wrap;color:"#bcd8ea";font.pixelSize:14
             text:setup.joining?"Join an unranked match on Logos Delivery. The host chooses the rules.":setup.mode===2?"Invite a friend through Logos Delivery. Unranked, no RLN claim.":setup.mode===1?"Two players, one keyboard. Swap when the flock changes.":setup.weather===1?"Lightning hits every 10s. Avoid the flash zone and nearby mines.":setup.custom?"Custom rules use Practice. No RLN claim.":setup.training?"Unranked match against the AI. No RLN claim.":"Standard rules against the AI. RLN claims require a live connection."}
-        Chip {visible:!setup.joining;x:338;y:465;width:92;label:"Reset";onTapped:{setup.weather=0;setup.birds=4;setup.setup.timeIndex=setup.mode===2?4:2;setup.terrain=0;setup.windy=setup.supplies=true}}
+        Chip {visible:!setup.joining;x:338;y:465;width:92;label:"Reset";onTapped:{setup.weather=0;setup.birds=4;setup.timeIndex=setup.mode===2?4:2;setup.terrain=0;setup.windy=setup.supplies=true}}
         MenuAction {x:25;y:setup.joining?248:528;width:410;height:53;primary:true;label:setup.mode===1?"Start pass & play":setup.mode===2?"Create invite":setup.joining?"Join match":setup.custom||setup.training?"Start practice":"Play";onTapped:setup.go()}
     }
 }
