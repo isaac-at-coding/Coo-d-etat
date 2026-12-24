@@ -43,7 +43,7 @@ Item {
     readonly property int beat:(now+seed)%span
     readonly property int cycle:Math.floor((now+seed)/span)
     readonly property int glanceBeat:(clock+Math.floor(seed/7))%(80+seed%147)
-    readonly property bool resting:(waiting || tool>=0 && !charging && !drilling) && bird.anim===0 && bird.grounded && !impact && !lying
+    readonly property bool resting:(waiting || !charging && !drilling) && bird.anim===0 && bird.grounded && !impact && !lying
     // Small scenes, each bird at its own time. They begin only once it has been calm. When the calm ends the scene
     // stops where it is and the pose goes back to normal within four frames, so nothing jumps.
     // 1 peck, 2 preen, 3 ruffle, 4 stretch, 5 look up, 6 look round, 7 hop, 8 wing to the chin, 9 look along the aim,
