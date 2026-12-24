@@ -130,7 +130,7 @@ void Session::run() {
         {
             std::lock_guard<std::mutex> l(m_);
             if (now - lastTouchMs_ > o_.pauseAfterMs) { last = now; due = 0; continue; }
-            due += (double)(now - last);
+            due += (double)(now - last) * (o_.pace ? std::clamp(o_.pace(*game_, input_), 0.0, 32.0) : 1.0);
             last = now;
             for (int i = 0; i < 3 && due >= tickMs && rec_.end == 0; i++) { tickLocked(); due -= tickMs; }
             if (due > tickMs * 3) due = 0;   // fell far behind: don't sprint

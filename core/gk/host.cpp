@@ -217,6 +217,7 @@ std::string Host::newGame(const std::string& optionsJson) {
     o.allowUnfinished = scored;   // a scored game counts however it ends (the rules' score() decides)
     o.pow = pow();
     o.threads = threads_;
+    o.pace = cfg_.pace;
     const char* key = opts.contains("beacon") ? "beacon" : "lezUrl";
     o.beacon = opts.value("practice", false) ? "" : (opts.contains(key) && opts[key].is_string() ? opts[key].get<std::string>() : beaconSource());
     std::string why;

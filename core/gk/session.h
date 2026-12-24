@@ -29,6 +29,9 @@ struct SessionOptions {
     int64_t pauseAfterMs = 400;
     std::string beacon;          // the beacon source (beacon.h); "" = practice (playable, not claimable)
     bool allowUnfinished = false;   // endless/score games: any ending is checked
+    // How fast the clock runs now (1 = the rules' tick rate), from the game and the input held. It
+    // changes when a tick is played, never what it does: the record and the replay are the same.
+    std::function<double(const Game&, int input)> pace;
 };
 
 class Session {
