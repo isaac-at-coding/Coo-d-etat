@@ -141,6 +141,15 @@ struct Table {
         net->put(77, topic(), w.seal(plain));
 #endif
     }
+#ifndef COO_OLD
+    // A word beside the match, signed by whoever.
+    json word(const std::string& kind, const std::string& says, const gk::mp::Key& by) const {
+        unsigned char sig[crypto_sign_BYTES];
+        const std::string text = duel::Wire::noteText(topic(), kind, says);
+        crypto_sign_detached(sig, nullptr, reinterpret_cast<const unsigned char*>(text.data()), text.size(), by.sk.data());
+        return {{"note", kind}, {"invite", says}, {"sig", gk::toHex(sig, sizeof sig)}};
+    }
+#endif
     std::string topic() const { return gk::mp::roomTopic(duel::kGame, invite.substr(10, 64)); }
     // Runs until f() or so many seconds. Returns the seconds it took, -1 if it never came.
     double until(double seconds, const std::function<bool()>& f) {
@@ -334,6 +343,34 @@ void cheats() {
         said += ", then: " + t.said();
         return parts > 3 && minutes < 2.5 && t.ended() && t.caught();
     });
+#ifndef COO_OLD
+    scene(c, 18, "", [&](Table& t, std::string& said) -> Result {
+        // "Your turn took too long", said by a peer: about a turn that has just begun, and by a stranger who has the invite.
+        if (t.until(600, [&] { return t.ended() || (t.turns() > 2 && t.mine()); }) < 0 || t.ended()) return {};
+        const std::string turn = std::to_string(t.turns());
+        t.put(t.word("late", turn, gk::mp::Key::make()));
+        for (const char* odd : {"", "-3", "99999999999999999999", "1e3", "0"}) t.put(t.word("late", odd, t.key));
+        t.until(5, [&] { return t.ended(); });
+        const bool deaf = !t.ended() || t.byRules();
+        t.put(t.word("late", turn, t.key));
+        t.until(20, [&] { return t.ended(); });
+        if (t.byRules()) return {};
+        said = "a peer that calls us late in a turn that has just begun: " + t.said();
+        return deaf && t.caught();
+    });
+    scene(c, 19, "", [&](Table& t, std::string& said) -> Result {
+        // The same word after this computer slept through its own turn: true.
+        if (t.until(600, [&] { return t.ended() || (t.turns() > 2 && t.mine()); }) < 0 || t.ended()) return {};
+        t.step();
+        const std::string turn = std::to_string(t.turns());
+        sim::now += 115000;
+        t.put(t.word("late", turn, t.key));
+        for (int i = 0; i < 40 && !t.ended(); i++) t.step();
+        if (t.byRules()) return {};
+        said = "a peer that calls us late after we slept for 115 s: " + t.said();
+        return t.ended() && !t.won();
+    });
+#endif
     scene(c, 17, "", [&](Table& t, std::string& said) -> Result {
         // 6000 different messages, all signed by the peer: rounds to come, other states, leaves long ago.
         if (!toPeer(t, 4)) return {};
