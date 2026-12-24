@@ -6,6 +6,8 @@ Rectangle {
     readonly property var f: game.fr || ({})
     readonly property bool win: !!f.won
     readonly property bool draw: f.why==="draw"
+    // Online matches that the rules didn't end.
+    readonly property var ending: ({"rival left":"The other flock flew the coop.","rival too slow":"The other flock took too long.","rival out of step":"The other flock's moves didn't add up.","too slow":"Your turn ran out of time."})
     readonly property int seconds: f.seconds || 0
     readonly property int perspective:game.localDuel && f.winner>=0?f.winner:game.side
     readonly property bool eligible: game.claimEligible
@@ -19,6 +21,7 @@ Rectangle {
         if(!win) return "Win a verified match to claim a free membership for sending messages on Logos Delivery."
         if(!game.checkedWin) return "Replay verification failed. "+(game.check.result?.reason || "This match can’t be claimed.")
         if(!eligible) return "This replay exceeds the claim size limit."
+        if(status==="early") return "You played faster than the match clock. The claim goes out in "+game.claimSt.left+" s. Keep this screen open."
         if(pending && game.claimSt.message)return game.claimSt.message
         if(status==="asking") return "The gifter is checking your replay and proofs. This may take a minute or two."
         if(status==="pending") return "Registration submitted. Waiting for confirmation…"
@@ -52,7 +55,7 @@ Rectangle {
             }
             Text {
                 anchors.horizontalCenter:parent.horizontalCenter; color:"#fff6de";font.bold:true;font.pixelSize:18
-                text:game.localDuel && win?(f.winner===1?"The Junta takes power.":"The Establishment holds on."):draw?"Nobody’s left to count the votes.":win?"The pecking order is settled.":game.message==="You gave up."?"You flew the coop.":"Your flock has been deposed."
+                text:game.networkDuel && ending[f.why]?ending[f.why]:game.localDuel && win?(f.winner===1?"The Junta takes power.":"The Establishment holds on."):draw?"Nobody’s left to count the votes.":win?"The pecking order is settled.":game.message==="You gave up."?"You flew the coop.":"Your flock has been deposed."
             }
             Rectangle {
                 width:parent.width; height:78; color:"#1e4864";radius:18
@@ -73,7 +76,7 @@ Rectangle {
             Text {text:"RLN MEMBERSHIP";color:"#78dfd0";font.pixelSize:13;font.letterSpacing:1.4;font.bold:true}
             Text {width:parent.width;wrapMode:Text.Wrap;color:"#e4f3f9";font.pixelSize:15;textFormat:Text.PlainText;text:result.detail}
             MenuAction {
-                visible:eligible && status!=="active";enabled:!pending
+                visible:eligible && status!=="active";enabled:!pending && status!=="early"
                 width:parent.width; primary:true; label:pending?"Claim in progress…":status==="failed"?"Retry claim":"Claim RLN membership"
                 onTapped:game.claimMembership()
             }
@@ -85,7 +88,7 @@ Rectangle {
             Row {
                 spacing:10
                 MenuAction {width:212;label:"Main menu";onTapped:{game.screen="start"; game.message="";game.forceActiveFocus()}}
-                MenuAction {width:212;label:game.networkDuel?"New match":"Rematch";primary:!eligible || status==="active";onTapped:game.replay()}
+                MenuAction {width:212;label:!game.networkDuel?"Rematch":game.again.asked?"Asked…":game.again.wanted?"Accept rematch":"Rematch";enabled:!game.networkDuel || (!!game.again.ok && !game.again.asked);primary:!eligible || status==="active";onTapped:game.replay()}
             }
         }
     }

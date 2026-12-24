@@ -7,6 +7,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#ifdef __APPLE__
+#include <pthread.h>
+#endif
 
 using nlohmann::json;
 
@@ -31,6 +34,7 @@ std::shared_ptr<Session> Session::start(const SessionOptions& o, std::string& wh
         s->seedHex_ = gameSeed(o.spec.id, s->beacon_, s->pk_);
         hex32(s->seedHex_, s->seed_);
     } else {
+        s->o_.pow = Pow{0, 64};   // can't be claimed, so nobody asks for its work: the digestion is instant
         s->practiceWhy_ = o.beacon.empty() ? "practice game" : "practice game: no beacon (" + bw + ")";
         randombytes_buf(s->seed_, 32);
         s->seedHex_ = toHex(s->seed_, 32);
@@ -68,6 +72,9 @@ static bool same(int64_t chunk, const Queued& q, int64_t c2, const Queued& q2) {
 
 // Every thread works on the oldest chunk still without a proof, so the stomach empties in order.
 void Session::digest() {
+#ifdef __APPLE__
+    pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);   // drawing and playing come first
+#endif
     std::unique_lock<std::mutex> l(m_);
     while (!stop_) {
         Job* j = nullptr;
@@ -130,7 +137,7 @@ void Session::run() {
         {
             std::lock_guard<std::mutex> l(m_);
             if (now - lastTouchMs_ > o_.pauseAfterMs) { last = now; due = 0; continue; }
-            due += (double)(now - last);
+            due += (double)(now - last) * (o_.pace ? std::clamp(o_.pace(*game_, input_), 0.0, 32.0) : 1.0);
             last = now;
             for (int i = 0; i < 3 && due >= tickMs && rec_.end == 0; i++) { tickLocked(); due -= tickMs; }
             if (due > tickMs * 3) due = 0;   // fell far behind: don't sprint

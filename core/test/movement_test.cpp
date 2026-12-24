@@ -1,6 +1,9 @@
 #include "coo_d_etat.h"
+#include <algorithm>
 #include <cassert>
 #include <cstdio>
+#include <cstdlib>
+#include <vector>
 using namespace coo_d_etat;
 constexpr int selectTool(Weapon w){ return kDropBase+2*kW+int(w); }
 int main(){
@@ -37,11 +40,38 @@ int main(){
     assert(h.weaponAmmo(0,Weapon::Mine)==2);
     assert(h.step(selectTool(Weapon::WingSlap),{}).empty());
     assert(h.step(kInFire,{}).empty());
-    assert(h.phase()==Phase::Retreat && h.turnTicks()==90);
-    for(int i=0;i<90;i++) {
-        assert(h.phase()==Phase::Retreat && h.turnTicks()==90-i);
+    assert(h.phase()==Phase::Retreat && h.turnTicks()==60);
+    for(int i=0;i<60;i++) {
+        assert(h.phase()==Phase::Retreat && h.turnTicks()==60-i);
         assert(h.step(i<4?kInLeft:(i%2?kInFire:0),{}).empty());
     }
     assert(h.phase()!=Phase::Retreat && h.pigeons()[a].x!=x && h.weaponAmmo(0,Weapon::Mine)==2);
-    puts("Peck, Hook and retreat passed");
+    // A tap is one pixel, a walk becomes a run, and nobody runs over a cliff or into a sleeping mine.
+    int ran=0, held=0;
+    for(int env:{0,1,2}) for(int s=0;s<40;s++) for(int dir:{-1,1}){
+        p=Params{}; p.env=env;
+        char id[65]; snprintf(id,65,"%08x%056x",(s+1)*2654435761u,s);
+        CooDEtatGame w(id,p);
+        auto& bird=const_cast<Pigeon&>(w.pigeons()[w.activePigeonIdx()]);
+        const int key=dir>0?kInRight:kInLeft, from=bird.x/kFp;
+        assert(w.step(key,{}).empty() && std::abs(bird.x/kFp-from)<=1 && w.step(0,{}).empty());
+        std::vector<int> steps;
+        for(int n=0;n<200 && bird.grounded && w.phase()==Phase::Turn;n++){
+            const int x=bird.x/kFp;
+            bool mine=false; for(auto& m:w.mines()) mine|=m.triggered;
+            assert(w.step(key,{}).empty());
+            const int by=std::abs(bird.x/kFp-x);
+            assert(by<=2 && (n>=kRunAfter || by<=1));
+            if(by==2) ran++;
+            steps.push_back(by);
+            bool set=false; for(auto& m:w.mines()) set|=m.triggered;
+            if(set && !mine){ held++; for(int k=std::max(0,int(steps.size())-8);k<int(steps.size());k++) assert(steps[k]<=1); }
+        }
+        const int y=bird.y;
+        for(int n=0;n<60 && !bird.grounded && bird.alive;n++) assert(w.step(0,{}).empty());
+        if(!bird.alive || bird.y-y>30*kFp){ held++; for(int k=std::max(0,int(steps.size())-8);k<int(steps.size());k++) assert(steps[k]<=1); }
+    }
+    assert(ran>1000 && held>20);
+    printf("Ran %d steps, slowed down before %d edges and mines\n",ran,held);
+    puts("Peck, Hook, walk and retreat passed");
 }

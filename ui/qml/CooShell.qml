@@ -43,7 +43,9 @@ Item {
     property bool paused: false
     property bool showFps: false
     property int displayFps: 0
-    property int frameNo: 0
+    // 30 a second by the clock on the wall, whatever the match plays at: water, wings, lights.
+    readonly property int frameNo: Math.floor(sceneTime*30)
+    property real sceneTime: 0
     property int inFlight: 0
     property int seq: 0
     property int drawn: 0
@@ -112,7 +114,10 @@ Item {
             if(serial!==shell.matchSerial || request!==shell.claimRequest || shell.info?.gameId!==match)return
             shell.claimBusy=false
             const r=shell.parse(raw)
-            if(r?.ok && ["asking","pending","active","failed"].includes(r.state)){
+            if(r?.ok && r.state==="early"){
+                // A match played fast is claimed once it is as old as its ticks.
+                shell.claimSt={state:"early",at:Date.now()+r.waitMs,left:Math.ceil(r.waitMs/1000)}
+            }else if(r?.ok && ["asking","pending","active","failed"].includes(r.state)){
                 shell.claimSt=r
             }else if(submit && r?.error){
                 shell.claimSt={state:"failed",message:r.error}
@@ -124,6 +129,15 @@ Item {
         })
     }
     function claimMembership(){requestClaimStatus(true)}
+    Timer {
+        interval:500;repeat:true
+        running:shell.activeNow && shell.claimSt.state==="early"
+        onTriggered:{
+            const at=shell.claimSt.at, left=Math.ceil((at-Date.now())/1000)
+            if(left<=0)shell.requestClaimStatus(true)
+            else if(left!==shell.claimSt.left)shell.claimSt={state:"early",at:at,left:left}
+        }
+    }
     Timer {
         interval:3000;repeat:true
         running:shell.activeNow && !!shell.info && shell.claimPending
@@ -234,6 +248,8 @@ Item {
         setup.training=practice
         setup.visible=true
         forceActiveFocus()
+        // An online match that was cut off can go on.
+        call("snapshot",[],function(raw){ if(setup.visible) setup.offer(shell.parse(raw)?.rejoin||"") })
     }
     property var lastSetup:null
     property string lastDuel:""
@@ -242,8 +258,26 @@ Item {
     readonly property bool networkDuel:info?.duel==="host" || info?.duel==="join"
     readonly property int side:info?.side || 0
     function replay(){
-        if(networkDuel){screen="start";configure(false)}
+        if(networkDuel) askRematch(true)
         else start(lastPractice)
+    }
+    // Playing the same friend again needs no new invite: the last match carries it.
+    property var again:({})
+    function askRematch(want){
+        if(!info || !networkDuel || screen!=="over")return
+        const match=info.gameId
+        call("rematch",[match,want?"ask":""],function(raw){
+            if(shell.info?.gameId!==match || shell.screen!=="over")return
+            const r=shell.parse(raw)
+            if(!r?.ok)return
+            shell.again=r
+            if(r.asked && (r.host || r.offer)){lastDuel="rematch";lastCode="";start(true)}
+        })
+    }
+    Timer {
+        interval:1000;repeat:true;triggeredOnStart:true
+        running:shell.screen==="over" && shell.networkDuel && shell.visible
+        onTriggered:shell.askRematch(false)
     }
     property bool lastPractice: false
     property int matchSerial:0
@@ -254,10 +288,10 @@ Item {
         claimBusy=false
         inFlight=0
         frameErrors=0
-        frameNo=0
+        sceneTime=0
         lastPractice=practice
         shell.forceActiveFocus()
-        shell.screen = "starting"; shell.message = ""; shell.fr = null; shell.paused = false; shell.posted = ""; shell.postedNick = ""; shell.claimSt = { state: "" }
+        shell.screen = "starting"; shell.again = {}; shell.message = ""; shell.fr = null; shell.paused = false; shell.posted = ""; shell.postedNick = ""; shell.claimSt = { state: "" }
         if (shell.nickEdit !== shell.savedNick) shell.saveNick()   // typed, Save not pressed
         const options=practice ? {practice:true,setup:lastSetup||{}} : {}
         if(lastDuel){options.duel=lastDuel;options.invite=lastCode}
@@ -297,6 +331,14 @@ Item {
         message=reason
         forceActiveFocus()
     }
+    // A key counts for one tick at least, however short the tap: a press stays on until a tick is seen
+    // that came after the core had it. {base: the tick at which the core had it, -1 not yet}
+    property var taps: ({})
+    function press(name) { taps[name]={seq:0,base:-1} }
+    function tapped(name) {
+        const t=taps[name]
+        return !!t && (t.base<0 || !fr || fr.tick<=t.base)
+    }
     function tick() {
         if (!shell.info || shell.inFlight >= (shell.serialInput ? 1 : 2)) return
         const serial=matchSerial
@@ -304,12 +346,18 @@ Item {
         if(opening && !frameDeadline.running)frameDeadline.start()
         const gameId=shell.info.gameId
         const n = ++shell.seq
+        const keys=opening?{}:shell.inputFn()
+        const before=shell.fr?.tick ?? 0
+        if(!opening && !shell.info.duel && shell.fr) keys.seen=before
+        for(const k in shell.taps) if(!shell.taps[k].seq) shell.taps[k].seq=n
         shell.inFlight++
-        call("frame", [shell.info.gameId, JSON.stringify(opening?{}:shell.inputFn())], function (raw) {
+        call("frame", [shell.info.gameId, JSON.stringify(keys)], function (raw) {
             if(serial!==shell.matchSerial)return
             shell.inFlight--
             const f = shell.parse(raw)
+            for(const k in shell.taps) if(shell.taps[k].seq===n) shell.taps[k].base=shell.info?.duel || f?.same || !f?.ok ? before : f.tick
             if(n<shell.drawn || shell.info?.gameId!==gameId || shell.screen!==(opening?"starting":"play"))return
+            if(f?.same){ shell.frameErrors=0; shell.drawn=n; return }
             if(!f?.ok || !f.stats || !f.pigeons?.length || (!f.pigeons[f.stats.activePigeon] && !f.over)){
                 if(++shell.frameErrors>=6)shell.frameFailed(f?.error || "Couldn’t load the flock. Please start another match.")
                 else if(opening)firstFrameRetry.restart()
@@ -317,11 +365,11 @@ Item {
             }
             shell.frameErrors=0
             shell.drawn = n
-            if(!shell.networkDuel || f.tick!==shell.fr?.tick) shell.frameNo++
             // Waiting for the next input batch does not change the scene.
             const prev=shell.fr
             if(!opening && shell.networkDuel && !f.over && !f.closed &&
-               f.tick===prev?.tick && f.waiting===prev.waiting && f.closed===prev.closed) return
+               f.tick===prev?.tick && f.waiting===prev.waiting && f.status===prev.status && f.closed===prev.closed &&
+               !f.settling && !prev.settling) return
             shell.fr = f
             if(opening){
                 frameDeadline.stop()
@@ -336,8 +384,11 @@ Item {
             }
         })
     }
-    // Pace fixed physics steps against elapsed display time. Keep at most one
-    // missed step, so a stall never causes a burst of queued input requests.
+    // A shared or online match plays its ticks when asked, 30 times a second. Against the computer the
+    // core keeps its own clock: asking once per drawn frame shows each tick when it happens.
+    // Keep at most one missed step, so a stall never causes a burst of queued input requests.
+    // The film of a rival's turn may run a tenth slower or faster: by asking so much less or more often.
+    readonly property real askRate: info?.duel ? 30*(fr?.rate ?? 1) : 60
     readonly property bool advancing: screen==="play" && (networkDuel ? !fr?.closed : !paused && activeNow)
     FrameAnimation {
         running:shell.advancing && shell.activeNow
@@ -345,12 +396,16 @@ Item {
         onRunningChanged:pending=0
         onTriggered:{
             if(fpsMeter.visible) fpsMeter.samples++
-            pending=Math.min(2,pending+frameTime*30)
+            shell.sceneTime+=Math.min(.1,frameTime)
+            pending=Math.min(2,pending+frameTime*shell.askRate)
             if(pending<0.999 || shell.inFlight >= (shell.serialInput ? 1 : 2))return
             pending-=1
             shell.tick()
         }
     }
+    // The core would play on for 400 ms after the last question: stop it at once instead.
+    readonly property bool held: screen==="play" && !advancing && !info?.duel
+    onHeldChanged: if(held) call("frame",[info.gameId,'{"hold":true}'],null)
     Timer {
         interval:33;repeat:true
         running:shell.advancing && shell.networkDuel && !shell.activeNow

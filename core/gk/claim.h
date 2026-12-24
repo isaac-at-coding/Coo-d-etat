@@ -93,6 +93,10 @@ struct ClaimCaps {
     nlohmann::json apply(nlohmann::json verdict, const GifterConfig& cfg, int64_t nowMs);
 };
 
+// How long until a game that ended at this tick is old enough for verifyClaim, by a gifter's clock that may
+// be 5 s behind ours. 0 or less: now. Only a game played faster than its tick rate has to wait.
+int64_t claimWaitMs(const Beacon& b, int64_t ticks, int tickHz, int64_t nowMs);
+
 // verify_auth for one request ({"auth_type", "payload_hex", "domain", "action_hex"}) ->
 // {"ok", "reason"?, "nullifier"?, "identity"?, "scheme"?, "game"?} or {"error"}.
 // verifierFor: the verifier of an allowlisted game (nullptr = not available). Caps are the caller's.

@@ -2,6 +2,7 @@
 #include <cassert>
 #include <cstdio>
 using namespace coo_d_etat;
+constexpr int full=birdHp(4);   // the hit points a bird of the default flock starts with
 int main() {
     static_assert(fallDamage(19)==0 && fallDamage(30)==2 && fallDamage(60)==5 && fallDamage(60,true)==0 && fallDamage(900)==20);
     Params p; p.env=0;
@@ -11,7 +12,7 @@ int main() {
         auto& b=const_cast<Pigeon&>(g.pigeons().back());
         b.grounded=false; b.vy=kFp; b.descentTicks=t; b.dropFp=40*kFp; b.spinDeg=176; b.knocked=true;
         assert(g.step(0,{}).empty());
-        assert(b.grounded && b.hp==100-fallDamage(t+1) && b.descentTicks==0);
+        assert(b.grounded && b.hp==full-fallDamage(t+1) && b.descentTicks==0);
         assert(b.landingAngle==176 && b.landedAt==g.tick());
     }
     for(int env:{0,1,2}) {

@@ -46,11 +46,13 @@ Item {
             radius: parent.radius
             color: hit.pressed ? "#25102742" : hit.containsMouse ? "#20ffffff" : "transparent"
         }
+        TextMetrics { id: capital; font.family: "Rockwell"; font.bold: true; font.pixelSize: 100; text: "H" }
         Repeater {
             model: 2
             Text {
                 anchors.centerIn: parent
-                anchors.verticalCenterOffset:index===0 ? 2 : 0
+                // The capitals stand in the middle of the button, whatever room the font leaves above and below them.
+                anchors.verticalCenterOffset:(index===0 ? 2 : 0)+Math.round(height/2-baselineOffset+capital.tightBoundingRect.height*fontInfo.pixelSize/200)
                 width: parent.width-30
                 horizontalAlignment: Text.AlignHCenter
                 text: button.label

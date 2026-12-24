@@ -65,7 +65,7 @@ static int smokeDuel(bool unreliable=false){
     auto host=makeHost({},{},{},net.factory()), rival=makeHost({},{},{},net.factory());
     if(json::parse(host->newGame(R"({"practice":true,"setup":{"weather":2}})")).value("ok",true))return 1;
     auto room=json::parse(host->newGame(R"({"practice":true,"duel":"host","setup":{"teamSize":2,"weather":1,"env":1}})"));
-    if(!room.value("ok",false) || room.value("claimable",true) || room["invite"].get<std::string>().size()!=74)return 1;
+    if(!room.value("ok",false) || room.value("claimable",true) || room["invite"].get<std::string>().size()!=duel::kInviteHex)return 1;
     auto id=room["gameId"].get<std::string>();
     if(json::parse(rival->newGame(json{{"practice",true},{"duel","join"},{"invite",room["invite"].get<std::string>().substr(0,42)}}.dump())).value("ok",true))return 1;
     auto guest=json::parse(rival->newGame(json{{"practice",true},{"duel","join"},{"invite",room["invite"]}}.dump()));
@@ -175,6 +175,61 @@ static int smokeHost() {
     return fails;
 }
 
+// The viewer's keys against the computer: they end or speed up what is the viewer's own to end, nothing else.
+static int viewerKeys(){
+    using Clock=std::chrono::steady_clock;
+    auto host=makeHost({},{},{},{});
+    auto made=json::parse(host->newGame(R"({"practice":true,"setup":{"teamSize":2,"weather":0,"env":1}})"));
+    if(!made.value("ok",false)){printf("FAIL keys: %s\n",made.dump().c_str());return 1;}
+    const std::string id=made["gameId"];
+    int fails=0;
+    auto ask=[&](json in){return json::parse(host->frame(id,in.dump()));};
+    auto expect=[&](bool ok,const char* what){if(!ok){printf("FAIL keys: %s\n",what);fails++;}};
+    auto pause=[](int ms){std::this_thread::sleep_for(std::chrono::milliseconds(ms));};
+    ask({{"hold",true}});pause(20);
+    const int64_t held=ask({{"hold",true}})["tick"];
+    pause(200);
+    expect(ask({{"hold",true}})["tick"]==held,"the match went on while held");
+    expect(ask({{"hold",true},{"seen",held}}).value("same",false),"a seen tick was sent again");
+    expect(ask({{"hold",true},{"seen",held-1}}).contains("pigeons") && ask({{"hold",true},{"seen","x"}}).contains("pigeons"),"no picture for a stale or senseless tick");
+    // Both keys held down for two rounds: the own turns run off, the computer still takes its shots.
+    json f=ask(json::object());
+    auto since=Clock::now();
+    int64_t from=f["tick"],own=0,theirs=0;
+    int turn=f["stats"]["turns"];
+    const auto limit=Clock::now()+std::chrono::seconds(40);
+    while(turn<5 && !f.value("over",false) && Clock::now()<limit){
+        pause(8);
+        const int team=f["stats"]["activeTeam"];
+        f=ask({{"done",true},{"fast",true},{"fire",true},{"left",true}});
+        if(!f.contains("stats")) break;
+        if(f["stats"]["turns"]==turn) continue;
+        const double ms=std::chrono::duration<double,std::milli>(Clock::now()-since).count();
+        const double rate=double(f["tick"].get<int64_t>()-from)*1000/30/std::max(1.,ms);
+        if(team==0) own+=f["tick"].get<int64_t>()-from; else theirs+=f["tick"].get<int64_t>()-from;
+        expect(team==0 || rate<Tempo::kFast*1.3,"the computer's turn was skipped");
+        turn=f["stats"]["turns"];from=f["tick"];since=Clock::now();
+    }
+    expect(turn>=5 || f.value("over",false),"two rounds did not end");
+    // Played again from its record: the same picture, no key of the viewer's in it, and the computer fired twice before its clock ran out.
+    const auto kept=json::parse(host->call("record",{id}));
+    gk::Record rec;std::string why;
+    int shots=0;Phase last=Phase::Turn;bool pressed=false;
+    if(!gk::Record::fromJson(spec(),kept.value("record",json()),rec,why)){printf("FAIL keys: %s\n",why.c_str());return 1;}
+    for(auto& change:rec.inputs) pressed|=change.first>held && change.second>0;
+    gk::replay(spec(),kept["seed"],kept["params"],rec,true,nullptr,[&](const gk::Game& gg){
+        auto& g=static_cast<const CooDEtatGame&>(gg);
+        if(g.activeTeam()==1 && g.turnsPlayed()<5 && last==Phase::Turn && g.phase()!=Phase::Turn && g.turnTicks()>0) shots++;
+        last=g.phase();
+    });
+    expect(!pressed,"a finished turn still took keys");
+    expect(shots==2 || f.value("over",false),"the computer lost its shot");
+    expect(own>=2*599 || f.value("over",false),"an ended turn left out ticks");
+    host->call("abandon",{id});
+    printf("keys: own turns %lld ticks, the computer's %lld: %s\n",(long long)own,(long long)theirs,fails?"FAILED":"ok");
+    return fails;
+}
+
 int main(int argc, char** argv) {
     gk::test::Options o;
     o.bot = coo_d_etat::bot;
@@ -190,6 +245,7 @@ int main(int argc, char** argv) {
     o.params = {{"goalChunks", 12}, {"minTicks", 600}};
     int fails = gk::test::run(sp, o);
     fails += smokeHost();
+    fails += viewerKeys();
     fails += rulesDuel();
     fails += smokeDuel();
     fails += smokeDuel(true);

@@ -15,9 +15,9 @@ public:
     std::unique_ptr<coo_d_etat::MatchHost> host;
     int submits=0;
     QJSValue reply;
-    void respond(QString state){
+    void respond(QString state,int waitMs=0){
         auto cb=reply;reply=QJSValue{};
-        cb.call({QString("{\"ok\":true,\"state\":\"%1\"}").arg(state)});
+        cb.call({QString("{\"ok\":true,\"state\":\"%1\",\"waitMs\":%2}").arg(state).arg(waitMs)});
     }
     // Online matches run on gk::mp; both hosts share one loopback hub, pumped on this (the only) thread.
     explicit Bridge(std::shared_ptr<gk::mp::LoopbackHub> hub)
@@ -79,6 +79,12 @@ int main(int argc,char** argv){
         run("claimSt={state:'pending'};requestClaimStatus(false);matchSerial++;info={gameId:'second'};claimSt={state:''}");
         a.respond("active");
         if(!run("claimSt.state===''"))return 17;
+        // Too early: it goes out by itself, once.
+        run("info={gameId:'third',claimable:true};claimBusy=false;claimMembership()");
+        a.respond("early",700);
+        if(a.submits!=3 || !run("claimSt.state==='early' && claimSt.left===1"))return 18;
+        QEventLoop wait;QTimer::singleShot(1800,&wait,&QEventLoop::quit);wait.exec();
+        if(a.submits!=4 || !run("claimSt.state==='asking'"))return 18;
         qInfo()<<"Claim size, eligibility, duplicate, retry, confirmation and delayed reply tests passed";
         return 0;
     }
@@ -111,7 +117,7 @@ int main(int argc,char** argv){
     QTimer::singleShot(800,[&]{
         qInfo()<<evaluate(left,"JSON.stringify([screen,configuring,message,width,height,info?.duel])");
         auto invite=evaluate(left,"info?.invite").toString();
-        if(invite.size()!=74)return app.exit(3);
+        if(invite.size()!=106)return app.exit(3);
         click(right,747,162);
         auto input=right.activeFocusItem();
         if(!input || !input->setProperty("text",invite))return app.exit(4);

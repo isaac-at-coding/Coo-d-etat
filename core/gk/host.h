@@ -37,6 +37,8 @@ struct HostConfig {
     // The view's input object -> the game's input (>= 0), or -1 = keep the last one.
     // Default: {"input": n} -> n.
     std::function<int(const nlohmann::json& in)> input;
+    // How fast the clock runs (SessionOptions::pace). Default: always the rules' tick rate.
+    std::function<double(const Game& g, int input)> pace;
     // What a frame shows besides the session's status (tick, over, won, proofs, check, claimBytes):
     // called under the game's lock.
     std::function<void(const Game& g, nlohmann::json& out)> picture;

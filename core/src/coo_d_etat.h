@@ -17,8 +17,12 @@ constexpr int kFp = 256;
 constexpr int kAimHeight = 11;
 constexpr int kTickHz = 30;
 constexpr int kSuddenTick=5*60*kTickHz;
+// A flock shares at most 300 hit points: 100 each up to three birds, then 75, 60, 50.
+constexpr int birdHp(int flock) { return flock>3 ? 300/flock : 100; }
 constexpr int kPeckRangeFp=375*kFp*7/20; // 131.25 world units
 constexpr int kFowlitzerCrater=64, kFowlitzerRange=96;
+constexpr int kRunAfter=6, kRunLook=16; // ticks until a walk becomes a run (2 px a tick), px it looks ahead
+constexpr int kAirdropNear=110; // px before its first load the squadron slows down
 // 2.4 points per airborne second. Flapping provides a longer grace period.
 constexpr int fallDamage(int ticks,bool flapped=false) {
     const int t=flapped ? ticks-48 : ticks;
@@ -58,6 +62,13 @@ enum class Weapon : uint8_t {
     Fowlitzer    = 10,
     Count        = 11
 };
+
+// Commands above the keys: kDropBase + a column and a direction, then one per tool, then one per angle.
+constexpr int kAimLow=-75, kAimHigh=80;
+constexpr int kAimBase=kDropBase+2*kW+int(Weapon::Count), kInputEnd=kAimBase+kAimHigh-kAimLow+1;
+constexpr int aimInput(int deg) { return kAimBase+deg-kAimLow; }
+// Degrees the aim turns in the n-th tick a key is down.
+constexpr int aimStep(int n) { return n==1 ? 1 : n<6 ? 0 : n<16 ? 2 : 4; }
 
 enum class Anim : uint8_t {
     Idle         = 0,
@@ -171,7 +182,8 @@ struct AirdropRun {
     int16_t dropXs[5] = {0, 0, 0, 0, 0};
     bool    dropped[5] = {false, false, false, false, false};
     uint8_t team = 0;
-    bool    active = false;
+    bool    active = false;             // still over the map; the turn only waits for the loads
+    bool loaded() const { return active && !(dropped[0] && dropped[4]); }
 };
 
 struct Crater {
@@ -218,6 +230,7 @@ public:
     Phase phase() const { return phase_; }
     uint8_t activeTeam() const { return activeTeam_; }
     int activePigeonIdx() const { return activePigeon_; }
+    int nextPigeonIdx(int team) const;     // who of a flock comes next, as things stand; -1 = nobody
     int wind() const { return wind_; }
     int turnTicks() const { return turnTicks_; }
     int charge() const { return charge_; }
@@ -275,6 +288,8 @@ private:
     void stepMines();
     void stepPigeons();
     void stepAnimations();
+    bool stride(int& x, int& y, int dir) const;
+    bool clearRun(int x, int y, int dir) const;
     bool explode(int cx, int cy, int radius, int maxDmg, int knockback, BlastKind kind, int directHitIdx = -1, int pushDirection = 0);
     void carveCrater(int cx, int cy, int radius, BlastKind kind);
     void damagePigeon(Pigeon& p, int dmg);
@@ -333,7 +348,7 @@ private:
     int turnsPlayed_ = 0;
 
     Weapon weapon_ = Weapon::Poozooka;
-    int fuseSec_ = 3;
+    int fuseSec_ = 2;
     int waterHits_=0;
     bool lastSlapHit_ = false;
     int fireCount_=0, firedWeapon_=-1;
@@ -345,6 +360,8 @@ private:
     int lastInput_ = 0;
     int prevInput_ = 0;
 
+    int turned_ = 0;                    // ticks the aim has turned one way, negative downwards
+    int walked_ = 0;                    // ticks the active bird has walked one way
     int aiWait_ = 0;
     int aiTargetDeg_ = 45;
     int aiTargetPower_ = 60;

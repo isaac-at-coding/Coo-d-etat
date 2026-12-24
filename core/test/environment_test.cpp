@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <random>
 using namespace coo_d_etat;
+constexpr int full=birdHp(4);   // the hit points a bird of the default flock starts with
 
 static void advance(CooDEtatGame& g,int tick){
     while(g.tick()<tick){assert(!g.over());assert(g.step(0,{}).empty());}
@@ -64,7 +65,7 @@ int main(){
         }
         advance(g,kSuddenTick-1);
         assert(g.waterY()==(env==0?kWaterY:kH) && !g.edge());
-        for(auto& b:g.pigeons()) assert(b.alive && b.hp==100);
+        for(auto& b:g.pigeons()) assert(b.alive && b.hp==full);
         advance(g,kSuddenTick);
         if(env==0){
             assert(g.waterY()==kWaterY);
@@ -93,7 +94,7 @@ int main(){
             for(int x=0;x<g.edge();x++) assert(!g.solid(x,400) && !g.solid(kW-1-x,400));
             advance(g,kSuddenTick+180);assert(g.edge()==kEdgeMargin+56);
         }else{
-            for(auto& b:g.pigeons())assert(b.hp==92 && !b.grounded);
+            for(auto& b:g.pigeons())assert(b.hp==full-8 && !b.grounded);
         }
     }
     puts("Supply cadence, Peck range and five-minute sudden death passed");
@@ -125,15 +126,15 @@ int main(){
     for(int i=0;i<5;++i)assert(pit.step(kInFire,{}).empty());
     advance(pit,300);
     assert(digger.grounded && pit.exposed(digger.x/kFp,digger.y/kFp-11));
-    assert(pit.sheltered(digger) && digger.hp==100);
+    assert(pit.sheltered(digger) && digger.hp==full);
     CooDEtatGame heat(seed,p);
     auto& birds=const_cast<std::vector<Pigeon>&>(heat.pigeons());
     for(auto b:heat.blocks()) if(b[4]==1){
         birds[0].x=(b[0]-11)*kFp;birds[0].y=(heat.initialHeightmap()[birds[0].x/kFp]-1)*kFp;
     }
     assert(!heat.exposed(birds[0].x/kFp,birds[0].y/kFp-11));
-    advance(heat,300);assert(birds[0].hp==100);
-    for(auto& b:birds) if(!heat.sheltered(b)) assert(b.hp==98);
+    advance(heat,300);assert(birds[0].hp==full);
+    for(auto& b:birds) if(!heat.sheltered(b)) assert(b.hp==full-2);
     p.env=0;p.weather=1;
     CooDEtatGame storm(seed,p);
     advance(storm,299);
@@ -145,6 +146,6 @@ int main(){
     const int old=storm.turnsPlayed();const auto n=storm.mines().size();
     advance(storm,300);
     assert(storm.phase()==Phase::Turn && storm.turnsPlayed()==old && storm.mines().size()==n-1);
-    assert(target.hp==95 && !storm.blasts().empty());
+    assert(target.hp==full-5 && !storm.blasts().empty());
     puts("Roof shelter, 10-second strikes, mine ignition and turn continuity passed");
 }
