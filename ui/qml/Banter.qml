@@ -1,7 +1,7 @@
 import QtQuick
 
 // While everybody waits, now and then a bird says something, and sometimes the other flock answers. Drawn over the
-// board, never part of the match and never a message from the other player.
+// board, never part of the match. Online only the own flock talks, so that no line can pass for a message.
 Item {
     id: banter
     required property var game
@@ -34,6 +34,19 @@ Item {
          ["All crumbs to the people!","People throw them."],["The plan is secret. Which plan?",""],["Resign!","After the holidays."],
          ["The statue is with us!","It has not moved."],["Berets on!","How very informal."],["Tomorrow, the fountain!","It is being cleaned."]]
     ]
+    // No line comes back in a match before its flock has used all the others.
+    property var unsaid: [[],[]]
+    function sayNext(team) {
+        if(!unsaid[team].length) unsaid[team]=said[team].map((_,i)=>i).sort(()=>Math.random()-.5)
+        // The first one there is room for: a long line waits for a better moment.
+        for(let k=0;k<unsaid[team].length;++k) {
+            const pair=said[team][unsaid[team][k]]
+            if(!speak(team,pair[0])) continue
+            unsaid[team].splice(k,1)
+            answer=game.networkDuel ? "" : pair[1]
+            return
+        }
+    }
     function hush() { speaker=-1; line=""; answer="" }
     // Where a bubble over that bird would be: null if it covered a bird, a name, a mine, the crate or the controls.
     function place(i,text) {
@@ -65,13 +78,12 @@ Item {
             if(reply) speak(team,reply)
             nextAt=now+200+Math.floor(Math.random()*240)
         } else if(calmFor>120 && now>=nextAt) {
-            const team=Math.random()<.5?0:1, pair=said[team][Math.floor(Math.random()*said[team].length)]
-            if(speak(team,pair[0])) answer=pair[1]
+            sayNext(game.networkDuel ? game.side : Math.random()<.5?0:1)
             nextAt=now+90
         }
     }
     // A new match starts its clock again.
-    Connections { target:banter.game; function onStarted() { banter.hush(); banter.nextAt=banter.busyAt=0 } }
+    Connections { target:banter.game; function onStarted() { banter.hush(); banter.nextAt=banter.busyAt=0; banter.unsaid=[[],[]] } }
     FontMetrics { id: words; font.bold:true; font.pixelSize:12 }
     Item {
         readonly property var at: banter.speaker>=0 ? banter.place(banter.speaker,banter.line) : null
