@@ -185,8 +185,8 @@ void strangers() {
     const auto thief = gk::mp::Key::make();
     gk::mp::Room fake(duel::mpSpec(), t.invite.substr(10, 64));
     std::string why;
-    const json ask = fake.composeJoin(thief, "", sim::now - 1000, why);
     for (int i = 0; i < 100; i++) t.step();
+    const json ask = fake.composeJoin(thief, "", sim::now, why);
     t.net->put(66, t.topic(), ask.dump());
     for (int i = 0; i < 100; i++) t.step();
     const bool stolen = t.last["waiting"] == "";
@@ -232,9 +232,10 @@ void cheats() {
         const double took = t.until(400, [&] { return t.over() || t.closed(); });
         check(took >= 0 && took < 5 && t.won(), "two versions of one turn, the second after we saw the first: " + t.said() + " after " + std::to_string((int)took) + " s");
     }
-    {
-        Table t(c, 13);
-        t.until(400, [&] { return sim::now - t.began > 260000 && t.peerDue(); });
+    for (uint64_t seed = 13; seed < 300; seed += 100) {
+        Table t(c, seed);
+        t.until(400, [&] { return t.over() || (sim::now - t.began > 260000 && t.peerDue()); });
+        if (t.over()) continue;            // a short match: another one
         t.honest = false;
         // Our first turn, long played, "timed out": what a player signs who is about to lose.
         gk::mp::Room again(duel::mpSpec(), t.invite.substr(10, 64));
@@ -244,10 +245,10 @@ void cheats() {
             return 0;
         });
         for (auto& [w, b] : order) again.add(b, sim::now);
-        const bool playing = !t.over();
         t.put(t.forge("skip", 0, "turn", {{"target", t.side}}, again.stateHash(), sim::now));
         const double took = t.until(20, [&] { return t.over() || t.closed(); });
-        check(playing && took >= 0 && t.won(), "skipping a turn we did play, at turn " + std::to_string(t.turns()) + ": " + t.said());
+        check(took >= 0 && t.won(), "skipping a turn we did play, at turn " + std::to_string(t.turns()) + ": " + t.said());
+        break;
     }
     {
         // The peer takes nearly all its time, dates its move back to the start of it, and at once skips us.

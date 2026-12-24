@@ -3,9 +3,8 @@ import QtQuick
 // Local coordinates keep the crest on the simulated waterline at any zoom.
 Item {
     id: surf
-    property int tick: 0
     property real margin: 0
-    // Paint deep water once. Only the narrow wave band needs frequent updates.
+    // Everything here is painted once: a repaint is work for the processor in every frame.
     Rectangle {
         y:205; width:parent.width; height:Math.max(0,parent.height-y)
         color:"#0e80ad"
@@ -55,33 +54,50 @@ Item {
         }
     }
     property bool stopped:false
-    Canvas {
-        id:crest
-        width:parent.width; height:14
-        property int tick:surf.tick
+    // Two trains of waves pass through each other at the waterline. Each is painted
+    // once, a period too wide, and from then on only moved.
+    component Swell: Canvas {
+        id:swell
+        required property real period
+        required property int travel       // ms for one period
+        property bool leftward:true
+        property var shape:function(a){ return 0 }
+        property var foam:[]
+        property real depth:0
+        width:(surf.width+period)*2; height:28; scale:.5; transformOrigin:Item.TopLeft
         onWidthChanged:requestPaint()
         onVisibleChanged:if(visible)requestPaint()
-        onTickChanged:if(visible && tick%2===0)requestPaint()
         onPaint: {
             const c=getContext("2d")
-            c.reset()
-            const t=tick/30
+            c.reset(); c.scale(2,2)
+            const w=width/2
             const sea=c.createLinearGradient(0,6,0,205)
             sea.addColorStop(0,"#30bdc4")
             sea.addColorStop(.25,"#25aebf")
             sea.addColorStop(.65,"#1796bb")
             sea.addColorStop(1,"#0e80ad")
-            function swell(x) {
-                return 6+1.6*Math.sin(.083*x+t*1.65)+.9*Math.sin(.17*x-t*2.4)+.65*Math.cos(.036*x-t)
-            }
             c.beginPath()
-            c.moveTo(0,height+6)
-            for(let x=0;x<=width+2;x+=2) c.lineTo(x,swell(x-surf.margin))
-            c.lineTo(width,height+6); c.closePath()
+            c.moveTo(0,20)
+            for(let x=0;x<=w+1;x++) c.lineTo(x,depth+shape(x*2*Math.PI/period))
+            c.lineTo(w,20); c.closePath()
             c.fillStyle=sea; c.fill()
             c.clip()
-            c.lineWidth=5; c.strokeStyle="#73e1d7"; c.stroke()
-            c.lineWidth=2; c.strokeStyle="#e0fff3"; c.stroke()
+            for(const [thick,color] of foam) { c.lineWidth=thick; c.strokeStyle=color; c.stroke() }
         }
+        NumberAnimation on x {
+            running:surf.visible; paused:running && surf.stopped
+            from:swell.leftward?0:-swell.period; to:swell.leftward?-swell.period:0
+            duration:swell.travel; loops:Animation.Infinite
+        }
+    }
+    Swell {
+        period:151.4; travel:7600; depth:5.6
+        shape:function(a){ return 1.7*Math.sin(2*a)+.65*Math.cos(a) }
+        foam:[[4,"#8fe9df"]]
+    }
+    Swell {
+        period:74; travel:5200; depth:6.6; leftward:false
+        shape:function(a){ return 1.15*Math.sin(2*a)+.75*Math.cos(a) }
+        foam:[[5,"#73e1d7"],[2,"#e0fff3"]]
     }
 }

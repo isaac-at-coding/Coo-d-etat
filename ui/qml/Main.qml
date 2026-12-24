@@ -653,7 +653,6 @@ CooShell {
                 y:root.waterLine-6
                 width: root.rw + 2*margin
                 height: Math.max(215,screenBox.height/screenBox.baseK/2+408-root.waterLine)
-                tick: root.frameNo
             }
 
             Loader {
