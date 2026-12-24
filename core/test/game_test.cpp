@@ -65,7 +65,7 @@ static int smokeDuel(bool unreliable=false){
     auto host=makeHost({},{},{},net.factory()), rival=makeHost({},{},{},net.factory());
     if(json::parse(host->newGame(R"({"practice":true,"setup":{"weather":2}})")).value("ok",true))return 1;
     auto room=json::parse(host->newGame(R"({"practice":true,"duel":"host","setup":{"teamSize":2,"weather":1,"env":1}})"));
-    if(!room.value("ok",false) || room.value("claimable",true) || room["invite"].get<std::string>().size()!=74)return 1;
+    if(!room.value("ok",false) || room.value("claimable",true) || room["invite"].get<std::string>().size()!=duel::kInviteHex)return 1;
     auto id=room["gameId"].get<std::string>();
     if(json::parse(rival->newGame(json{{"practice",true},{"duel","join"},{"invite",room["invite"].get<std::string>().substr(0,42)}}.dump())).value("ok",true))return 1;
     auto guest=json::parse(rival->newGame(json{{"practice",true},{"duel","join"},{"invite",room["invite"]}}.dump()));

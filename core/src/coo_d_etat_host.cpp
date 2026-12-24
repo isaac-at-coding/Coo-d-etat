@@ -1,6 +1,7 @@
 #include "coo_d_etat_host.h"
 #include "coo_d_etat.h"
 #include "duel.h"
+#include <thread>
 
 using nlohmann::json;
 
@@ -40,6 +41,18 @@ static json levelData(const CooDEtatGame& g){
     };
 }
 
+// The old match goes on a thread of its own: gk::mp waits for its Store query, which can take a minute.
+void MatchHost::setDuel(std::shared_ptr<Duel> next) {
+    if(auto old=std::atomic_exchange(&duel_,std::move(next)))
+        std::thread([old=std::move(old)]() mutable { old.reset(); }).detach();
+}
+
+std::string MatchHost::snapshot() {
+    auto out=json::parse(gk::Host::snapshot());
+    out["rejoin"]=std::atomic_load(&duel_)?"":duel::unfinished(dataDir_?dataDir_():std::string());
+    return out.dump();
+}
+
 std::string MatchHost::newGame(const std::string& options) {
     const auto opts=json::parse(options,nullptr,false);
 #ifdef COO_SOLO
@@ -55,14 +68,14 @@ std::string MatchHost::newGame(const std::string& options) {
         if((opts.contains("setup") && !applySetup(raw,opts["setup"])) || !Params::fromJson(raw,settings,why))
             return R"({"ok":false,"error":"Invalid multiplayer settings"})";
         auto next=std::make_shared<Duel>();
-        auto result=next->start(opts["duel"].get<std::string>(),opts.value("invite",""),settings,mpNet_,dataDir_?dataDir_():std::string());
+        auto result=next->start(opts["duel"].get<std::string>(),opts.value("invite",""),settings,mpNet_,dataDir_?dataDir_():std::string(),mpOutcome_);
         if(result.value("ok",false)){
             std::atomic_store(&practice_,std::shared_ptr<gk::Host>{});
-            std::atomic_store(&duel_,next);
+            setDuel(next);
         }
         return result.dump();
     }
-    std::atomic_store(&duel_,std::shared_ptr<Duel>{});
+    setDuel({});
     if(opts.contains("setup")){
         auto local=practiceConfig_;
         local.defaultParams=params();
@@ -82,6 +95,7 @@ std::string MatchHost::newGame(const std::string& options) {
 
 std::string MatchHost::call(const std::string& method,const std::vector<std::string>& args) {
     if(method=="newGame") return newGame(args.empty()?"{}":args[0]);
+    if(method=="snapshot") return snapshot();
     auto duel=std::atomic_load(&duel_);
     if(duel && !args.empty() && args[0]==duel->id){
         if(method=="level"){
@@ -89,11 +103,12 @@ std::string MatchHost::call(const std::string& method,const std::vector<std::str
         }
         if(method=="frame"){
             auto raw=json::parse(args.size()>1?args[1]:"{}",nullptr,false);
-            return duel->frame(std::max(0,practiceConfig_.input(raw)),practiceConfig_).dump();
+            const bool skip=raw.is_object() && raw.contains("skip") && raw["skip"]==true;
+            return duel->frame(std::max(0,practiceConfig_.input(raw)),practiceConfig_,skip).dump();
         }
         if(method=="abandon"){
             duel->leave();
-            std::atomic_store(&duel_,std::shared_ptr<Duel>{});
+            setDuel({});
             return R"({"ok":true})";
         }
     }
@@ -107,7 +122,8 @@ std::unique_ptr<MatchHost> makeHost(
     std::function<std::string()> dataDir,
     std::function<std::unique_ptr<gk::ScoreTransport>()> transport,
     std::function<std::unique_ptr<gk::Claimer>()> claimer,
-    std::function<std::unique_ptr<gk::mp::Net>()> mpNet) {
+    std::function<std::unique_ptr<gk::mp::Net>()> mpNet,
+    std::function<std::string(const std::string&)> mpOutcome) {
 
     gk::HostConfig c;
     c.claimer = std::move(claimer);
@@ -224,7 +240,7 @@ std::unique_ptr<MatchHost> makeHost(
         };
     };
 
-    auto host = std::make_unique<MatchHost>(c, std::move(mpNet));
+    auto host = std::make_unique<MatchHost>(c, std::move(mpNet), std::move(mpOutcome));
     attachLevel(host.get());
     return host;
 }

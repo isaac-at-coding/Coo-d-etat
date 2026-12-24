@@ -2,30 +2,53 @@
 #include "coo_d_etat.h"
 #include "board.h"
 #include "mp.h"
+#include "line.h"
 #include <sodium.h>
 #include <sys/stat.h>
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <deque>
+#include <fcntl.h>
+#include <filesystem>
 #include <fstream>
 #include <mutex>
+#include <unistd.h>
 
 namespace coo_d_etat {
 
 // Online matches run on GameKit's gk::mp (gamekit docs/multiplayer.md). Each part of a turn is one
 // signed message: the active player's inputs, tick by tick, run-length encoded. Both players rebuild
 // the match from the same set of messages, so nobody can rewrite a turn once it is out, and a
-// missed message comes back from the Store or the other player. Nothing is sent while waiting, so
-// a match costs about one message per turn under RLN (the old link sent every 1.5 s).
+// missed message comes back from the Store or the other player. Nothing is sent while waiting.
+//
+// A turn goes out in the parts that are worth seeing early: the shot the moment it is fired, with the
+// whole flight (nobody can act then, so it is certain: the sender works it out ahead), and the end of
+// the turn the moment the shooter can do nothing more. In between, a long turn shares what was done so
+// far, at most Pace::shares times. That is two to four messages a turn, against 100 per RLN epoch.
 namespace duel {
 
 constexpr const char* kGame = "coo-d-etat";
+constexpr int kProtocol = 2;           // of online matches, apart from the rules: sealed messages, parts, deadlines
 constexpr size_t kMaxKeys = 4096;      // inputs in one part
 constexpr size_t kPartBytes = 3000;    // send a part before its body nears gk::mp's 4 KiB
-constexpr int kCatchUpPerFrame = 3;    // more than one part waiting (after a restart): catch up at 3x
-constexpr int kInviteBytes = 5;        // settings, then the 32-byte room id
+constexpr int kMaxParts = 12;          // parts of one turn, and
+constexpr int kMinPartTicks = 60;      // the shortest that neither fires nor ends it: no stalling part by part
+constexpr int kInviteBytes = 5;        // settings, then the 32-byte room id and the secret that seals the match
+constexpr size_t kInviteHex = 2 * (kInviteBytes + 32 + kSecretBytes);
+
+// When parts are sent, and how fast the other side shows them. Presentation and timing only: any pace
+// plays with any other.
+struct Pace {
+    bool shot = true;        // a part the moment the shot is fired, flight included
+    int shareTicks = 150;    // while aiming and walking, share what is older than this...
+    int shares = 2;          // ...so many times a turn
+    int budget = 60;         // messages in ten minutes; above it a turn goes out whole
+};
 
 inline bool finished(const CooDEtatGame& g) { return g.over() || g.phase() == Phase::VictoryDigest; }
+// Whether input counts now. While it doesn't, what happens next is certain.
+inline bool steerable(const CooDEtatGame& g) { return g.phase() == Phase::Turn || g.phase() == Phase::Retreat; }
 inline int inputLimit() { return kDropBase + 2 * kW + int(Weapon::Count); }
 
 // [[input, repeats], ...], with a bare input for a run of one.
@@ -69,25 +92,38 @@ inline std::string play(CooDEtatGame& g, const std::vector<int>& keys) {
     return "";
 }
 
-// The match as gk::mp sees it. Seat 0 (the creator) plays team 0.
+// Adds the ticks up to the next moment input counts, or the end of the turn.
+inline void certain(CooDEtatGame g, std::vector<int>& keys) {
+    const int turn = g.turnsPlayed();
+    while (!finished(g) && g.turnsPlayed() == turn && !steerable(g) && keys.size() < kMaxKeys && g.step(0, {}).empty()) keys.push_back(0);
+}
+
+// The match as gk::mp sees it. Seat 0 (the creator) plays team 0. The first part of a turn is the slot
+// "turn", the others "more": whoever has begun has seen everything and gets less time.
 class Rules final : public gk::mp::TurnGame {
 public:
     Rules(const std::string& seed, const Params& p) : g(seed, p) {}
     CooDEtatGame g;
     std::array<bool, 2> out{false, false};
     std::vector<std::pair<int, std::vector<int>>> parts;   // (team, inputs), in the order played
+    int ofTurn = 0;                                        // parts of the turn being played
 
+    std::string slot() const { return ofTurn ? "more" : "turn"; }
     std::vector<gk::mp::Due> due() const override {
         if (over()) return {};
-        return {{int(g.activeTeam()), "turn"}};
+        return {{int(g.activeTeam()), slot()}};
     }
     std::string check(const gk::mp::Due& d, const nlohmann::json& body) const override {
-        if (d.slot != "turn") return "no such slot";
+        if (d.slot != slot()) return "no such slot";
         std::vector<int> keys;
         std::string why;
         if (!decode(body, keys, why)) return why;
         CooDEtatGame trial = g;
-        return play(trial, keys);
+        if (auto e = play(trial, keys); !e.empty()) return e;
+        const bool open = !finished(trial) && trial.turnsPlayed() == g.turnsPlayed();
+        if (open && ofTurn + 1 >= kMaxParts) return "too many parts";
+        if (open && trial.phase() == g.phase() && keys.size() < kMinPartTicks) return "too short a part";
+        return "";
     }
     std::string resolve(const std::vector<gk::mp::Due>& d, const std::vector<nlohmann::json>& bodies,
                         const std::vector<bool>& skipped) override {
@@ -96,7 +132,9 @@ public:
             std::vector<int> keys;
             std::string why;
             if (!decode(bodies[i], keys, why)) return why;
+            const int turn = g.turnsPlayed();
             if (auto e = play(g, keys); !e.empty()) return e;
+            ofTurn = g.turnsPlayed() == turn ? ofTurn + 1 : 0;
             parts.push_back({d[i].seat, std::move(keys)});
         }
         return "";
@@ -117,7 +155,7 @@ public:
 inline gk::mp::Spec mpSpec() {
     gk::mp::Spec s;
     s.id = kGame;
-    s.rulesVersion = spec().rulesVersion;
+    s.rulesVersion = spec().rulesVersion * 100 + kProtocol;
     s.minSeats = s.maxSeats = 2;
     s.make = [](const nlohmann::json& params, int seats, const std::string& room, std::string& why) -> std::unique_ptr<gk::mp::TurnGame> {
         Params p;
@@ -129,7 +167,15 @@ inline gk::mp::Spec mpSpec() {
     return s;
 }
 
-// The settings in an invite: the same five bytes the old invite started with.
+// How long a part may take, by the slot it fills. "turn" covers watching the last one back, the turn
+// and a slow network. COO_DUEL_DEADLINE_MS overrides both for tests that drive frames slowly (the live script).
+inline nlohmann::json deadlines(const Params& p) {
+    int64_t turn = 90000 + 2000LL * p.turnSeconds, more = 60000 + 1000LL * p.turnSeconds;
+    if (const char* v = std::getenv("COO_DUEL_DEADLINE_MS")) { const long long ms = std::atoll(v); if (ms >= 10000) turn = more = ms; }
+    return {{"*", turn}, {"turn", turn}, {"more", more}};
+}
+
+// The settings in an invite.
 inline std::array<unsigned char, kInviteBytes> pack(const Params& p) {
     return {static_cast<unsigned char>(spec().rulesVersion ^ 0x40), static_cast<unsigned char>(p.playerPigeons),
             static_cast<unsigned char>(p.turnSeconds), static_cast<unsigned char>(p.env + 1),
@@ -148,28 +194,83 @@ inline bool unpack(const unsigned char* b, Params& p) {
     return true;
 }
 
-// One signing key per install, in <data>/mp/key (0600). Without a data folder, one per run.
-inline gk::mp::Key loadKey(const std::string& dir) {
-    gk::mp::Key k;
-    if (dir.empty()) return gk::mp::Key::make();
-    const std::string path = dir + "/mp/key";
-    std::ifstream in(path, std::ios::binary);
-    if (in.read(reinterpret_cast<char*>(k.pk.data()), 32) && in.read(reinterpret_cast<char*>(k.sk.data()), 64)) {
-        unsigned char check[32];
-        if (crypto_sign_ed25519_sk_to_pk(check, k.sk.data()) == 0 && std::equal(check, check + 32, k.pk.begin())) return k;
+// This player's place in one match: who we are in it and how to get back in. Kept in <data>/mp/<room>.seat
+// (0600), so a restarted Basecamp takes its seat again, host or guest. The signing key is the match's own:
+// two opponents can't tell from it that they played the same person.
+struct Place {
+    int side = 0;
+    std::array<unsigned char, kInviteBytes> settings{};
+    std::array<unsigned char, kSecretBytes> secret{};
+    gk::mp::Key key;
+
+    std::string bytes() const {
+        std::string b(1, (char)side);
+        b.append(settings.begin(), settings.end()).append(secret.begin(), secret.end());
+        return b.append(key.pk.begin(), key.pk.end()).append(key.sk.begin(), key.sk.end());
     }
-    k = gk::mp::Key::make();
+    std::string invite(const std::string& room) const {
+        std::string b(settings.begin(), settings.end());
+        for (size_t i = 0; i < 64; i += 2) b += (char)std::stoi(room.substr(i, 2), nullptr, 16);
+        b.append(secret.begin(), secret.end());
+        return gk::toHex(reinterpret_cast<const unsigned char*>(b.data()), b.size());
+    }
+};
+
+inline std::string seatFile(const std::string& dir, const std::string& room) { return dir + "/mp/" + room + ".seat"; }
+
+inline void writePrivate(const std::string& path, const std::string& bytes) {
+    const std::string tmp = path + ".tmp";
+    ::unlink(tmp.c_str());
+    const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
+    if (fd < 0) return;
+    const bool ok = ::write(fd, bytes.data(), bytes.size()) == (ssize_t)bytes.size();
+    ::close(fd);
+    if (ok) std::rename(tmp.c_str(), path.c_str()); else ::unlink(tmp.c_str());
+}
+
+inline void savePlace(const std::string& dir, const std::string& room, const Place& p) {
+    if (dir.empty()) return;
     ::mkdir(dir.c_str(), 0700);
     ::mkdir((dir + "/mp").c_str(), 0700);
-    const std::string tmp = path + ".tmp";
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        out.write(reinterpret_cast<const char*>(k.pk.data()), 32);
-        out.write(reinterpret_cast<const char*>(k.sk.data()), 64);
+    writePrivate(seatFile(dir, room), p.bytes());
+}
+
+inline bool loadPlace(const std::string& dir, const std::string& room, Place& p) {
+    if (dir.empty()) return false;
+    std::ifstream in(seatFile(dir, room), std::ios::binary);
+    const std::string b((std::istreambuf_iterator<char>(in)), {});
+    if (b.size() != Place{}.bytes().size() || (b[0] != 0 && b[0] != 1)) return false;
+    size_t at = 0;
+    auto take = [&](auto& to) { std::copy_n(b.begin() + (long)at, to.size(), to.begin()); at += to.size(); };
+    p.side = b[at++];
+    take(p.settings); take(p.secret); take(p.key.pk); take(p.key.sk);
+    unsigned char check[32];
+    return crypto_sign_ed25519_sk_to_pk(check, p.key.sk.data()) == 0 && std::equal(check, check + 32, p.key.pk.begin());
+}
+
+// The match that was being played when the module stopped: its invite, for "rejoin". "" = none.
+inline std::string lastFile(const std::string& dir) { return dir + "/mp/last"; }
+inline std::string unfinished(const std::string& dir) {
+    if (dir.empty()) return "";
+    std::error_code ec;
+    const auto age = std::filesystem::file_time_type::clock::now() - std::filesystem::last_write_time(lastFile(dir), ec);
+    if (ec || age > std::chrono::minutes(30)) return "";
+    std::ifstream in(lastFile(dir));
+    std::string code;
+    in >> code;
+    return code.size() == kInviteHex ? code : "";
+}
+
+// Logs and seats of matches the Store has forgotten too (it keeps two weeks).
+inline void forgetOld(const std::string& dir) {
+    if (dir.empty()) return;
+    std::error_code ec;
+    for (const auto& f : std::filesystem::directory_iterator(dir + "/mp", ec)) {
+        const auto ext = f.path().extension();
+        std::error_code e;
+        if ((ext == ".log" || ext == ".seat") && std::filesystem::file_time_type::clock::now() - f.last_write_time(e) > std::chrono::hours(24 * 14) && !e)
+            std::filesystem::remove(f.path(), e);
     }
-    ::chmod(tmp.c_str(), 0600);
-    std::rename(tmp.c_str(), path.c_str());
-    return k;
 }
 
 }  // namespace duel
@@ -179,15 +280,26 @@ class Duel {
     std::mutex gameMutex;
     std::unique_ptr<CooDEtatGame> match;   // what the view shows
     std::unique_ptr<gk::mp::LivePlayer> live;
+    std::shared_ptr<duel::Wire> wire;
     Params params_;
+    std::string dir_;
     int side = 0;
     bool shared = false, leaving = false;
-    unsigned replayFrame = 0;
+    bool resumed = false, returning = false;   // back in a match after a restart; and not caught up yet
     size_t shown = 0, consumed = 0;        // the room's parts shown, and inputs shown of the next one
+    size_t agreed = 0;                     // parts after which our picture was compared with the room's game
+    int halves = 0;                        // playback runs in half ticks a frame
     std::vector<int> pending;              // this turn's inputs, not sent yet
-    int pendingTurn = -1;
-    std::string fault;
+    size_t runs = 0;                       // how many runs of one key they make
+    int pendingTurn = -1, sharesLeft = 0;
+    std::deque<int64_t> sentAt;            // our messages of the last ten minutes
+    int64_t mineRound = -1, mineSince = 0; // the round we have to act in, and since when we knew
+    size_t heard = 0;                      // messages the room held when it last got a new one,
+    int64_t heardAt = 0, lookAt = 0, lookEvery = 0, lookedAt = 0;   // when that was, and when to ask the Store again
+    int late = 0;                          // how often the Store had what live delivery didn't bring
+    std::string fault, status;
     std::vector<int> winners;
+    std::string ending;                    // why it ended, when the rules don't say
     bool ended = false;
 
     bool done() const { return ended || duel::finished(*match); }
@@ -199,93 +311,205 @@ class Duel {
         using namespace std::chrono;
         return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
     }
-    // Deadline for a turn: watching the last one back, playing this one, and room for a slow network.
-    // COO_DUEL_DEADLINE_MS overrides it for tests that drive frames slowly (the live script).
-    int64_t deadlineMs() const {
-        if (const char* v = std::getenv("COO_DUEL_DEADLINE_MS")) { const long long ms = std::atoll(v); if (ms >= 10000) return ms; }
-        return 180000 + 2000LL * params_.turnSeconds;
+    void end(std::vector<int> who, const std::string& why = "") {
+        ended = true;
+        winners = std::move(who);
+        ending = why;
+        if (!dir_.empty()) ::unlink(duel::lastFile(dir_).c_str());
+    }
+
+    // The Store holds what live delivery missed. Asked when a link is missing, and when the other side has
+    // been quiet for a while: less and less often, sooner where live delivery keeps failing.
+    void listen(const gk::mp::Room& r, int64_t firstMs) {
+        const int64_t now = nowMs();
+        if (r.messages().size() != heard || !heardAt) {
+            if (heardAt) late = lookedAt && now - lookedAt < 5000 ? std::min(late + 1, 4) : std::max(late - 1, 0);
+            heard = r.messages().size();
+            heardAt = now;
+            lookedAt = 0;
+            if (late >= 2) firstMs = std::min<int64_t>(firstMs, 4000);
+            lookEvery = firstMs;
+            lookAt = now + firstMs;
+        }
+        if (!r.missing().empty()) lookAt = std::min(lookAt, std::max(heardAt + 500, lookedAt + 4000));
+        if (now < lookAt) return;
+        lookedAt = now;
+        lookAt = now + lookEvery;
+        lookEvery = std::min<int64_t>(lookEvery * 3 / 2, 20000);
+        duel::look(wire, std::max<int64_t>(0, r.newestWhen() - 2 * gk::mp::kSkewMs));
+    }
+
+    // The other side says we ran out of time. By our own clock, did we? A room can't tell (every message
+    // carries its sender's own time), so a peer could date its moves back, or skip a turn we did play.
+    bool wronged(const gk::mp::Room& r) const {
+        for (const auto& e : r.equivocations()) if (e.seat == side) return false;
+        for (const auto& [id, m] : r.messages())
+            if (m["kind"] == "act" && m["seat"] == side && m["round"] == r.round()) return true;
+        const auto* rules = static_cast<const duel::Rules*>(r.game());
+        return !resumed && (mineRound != r.round() || nowMs() - mineSince < r.deadline(rules->slot()) - gk::mp::kSkewMs);
+    }
+
+    // Whether the match is over for a reason the rules don't know. True = nothing more to play.
+    bool broken(const gk::mp::Room& r) {
+        const int rival = 1 - side;
+        if (r.over() && !r.live()[(size_t)side]) {
+            if (!leaving && wronged(r)) end({side}, "rival left");
+            else end(r.winners(), leaving ? "you left" : "too slow");
+            return true;
+        }
+        if (r.over() && !r.live()[(size_t)rival]) { end({side}, "rival left"); return true; }
+        // A move the rules refuse, or made in another state than ours. Waiting for a better one is no use.
+        const std::string from = "act r" + std::to_string(r.round()) + " seat " + std::to_string(rival) + ": ";
+        for (const auto& p : r.problems())
+            if (p.compare(0, from.size(), from) == 0 && (p.find("refused by the rules") != std::string::npos || p.find("state mismatch") != std::string::npos)) {
+                end({side}, "rival out of step");
+                return true;
+            }
+        return false;
+    }
+
+    // How many ticks this frame plays of what has been decided. The rival's walking and aiming runs faster
+    // the further behind we are, standing about hardly at all; what everybody came to see runs in full.
+    int playback(const duel::Rules& rules, bool skip) {
+        size_t behind = 0, last = 0;
+        for (size_t i = shown; i < rules.parts.size(); i++) behind += last = rules.parts[i].second.size();
+        if (!(behind -= std::min(behind, consumed))) return 0;
+        const auto& [team, keys] = rules.parts[shown];
+        const bool open = rules.g.turnsPlayed() == match->turnsPlayed() && rules.g.phase() == Phase::Turn;   // the rival is still at it
+        int speed = 2;
+        if ((returning || behind > 1800) && shown + 1 < rules.parts.size()) return (int)(behind - last);   // no film of the whole match
+        if (team == side) return 1;
+        if (skip) speed = 8;
+        else if (match->phase() == Phase::Action) speed = behind > 450 ? 3 : 2;
+        else if (match->phase() != Phase::Turn) speed = 3;
+        else {
+            size_t still = consumed;
+            while (still < keys.size() && !keys[still] && still < consumed + 8) still++;
+            const auto& bird = match->pigeons()[(size_t)std::max(0, match->activePigeonIdx())];
+            speed = still == consumed + 8 && bird.grounded && !match->charging() && behind > 30 ? 8 : open && behind < 200 ? 2 : behind < 450 ? 4 : 6;
+        }
+        halves += speed;
+        const int ticks = halves / 2;
+        halves %= 2;
+        return ticks;
+    }
+
+    // Sends what is pending, with everything that is certain to follow it.
+    void share(gk::mp::Player& p) {
+        std::vector<int> part = pending;
+        duel::certain(*match, part);
+        auto* rules = static_cast<const duel::Rules*>(p.room().game());
+        const size_t before = rules->parts.size();
+        std::string why;
+        p.act(rules->slot(), duel::encode(part), why);
+        // Kept means played, even if the network refused it for now: it goes out again by itself.
+        rules = static_cast<const duel::Rules*>(p.room().game());
+        if (!rules || rules->parts.size() != before + 1) { fault = "Your move wasn't accepted (" + why + ")."; return; }
+        sentAt.push_back(nowMs());
+        shown = before;
+        consumed = pending.size();
+        if (consumed == part.size()) { shown++; consumed = 0; }
+        pending.clear();
+        runs = 0;
+    }
+
+    void steer(gk::mp::Player& p, int input) {
+        const int64_t now = nowMs();
+        while (!sentAt.empty() && now - sentAt.front() > 600000) sentAt.pop_front();
+        const bool plenty = (int)sentAt.size() < pace.budget;
+        if (match->turnsPlayed() != pendingTurn) { pendingTurn = match->turnsPlayed(); sharesLeft = pace.shares; }
+        const Phase before = match->phase();
+        advance(input);
+        if (pending.empty() || pending.back() != input) runs++;
+        pending.push_back(input);
+        const bool over = duel::finished(*match) || match->turnsPlayed() != pendingTurn;
+        const bool full = pending.size() >= duel::kMaxKeys || runs * 13 >= duel::kPartBytes;
+        const bool fired = before == Phase::Turn && match->phase() != Phase::Turn && plenty && pace.shot;
+        const bool finishing = before == Phase::Retreat && !over && !duel::steerable(*match);
+        const bool ripe = match->phase() == Phase::Turn && !match->charging() && plenty && sharesLeft > 0 &&
+                          (int)pending.size() >= std::max(pace.shareTicks, duel::kMinPartTicks) && runs > 1;
+        if (over || full || fired || finishing || ripe) {
+            if (ripe) sharesLeft--;
+            share(p);
+        }
     }
 
     // Everything the network side needs, under the player's lock. Returns the waiting text.
-    std::string sync(gk::mp::Player& p, int input) {
+    std::string sync(gk::mp::Player& p, int input, bool skip) {
         gk::mp::Room& r = p.room();
+        int64_t ahead = 0;
+        const std::string trouble = duel::trouble(wire, ahead);
+        status.clear();
+        if (ahead) status = "The two computers' clocks are " + std::to_string((ahead + 30000) / 60000) + " min apart. Set both to the network's time.";
+        else if (!trouble.empty()) status = "Logos Delivery isn't connected (" + trouble + "). Trying again…";
         if (r.isVoid()) { fault = "This match can't go on (" + r.why() + "). Return to the menu to start another."; return ""; }
-        if (side == 1 && !r.open().is_null() && r.open()["body"]["params"] != params_.toJson()) {
+        if (side == 1 && !r.open().is_null() && (r.open()["body"]["params"] != params_.toJson() || r.open()["body"]["deadlines"] != duel::deadlines(params_))) {
             fault = "This invite doesn't match the match it points to. Ask for a new invite.";
             return "";
         }
-        if (r.phase() == "waiting for the open") return "Looking for the match on Logos Delivery…";
+        if (r.phase() == "waiting for the open") {
+            listen(r, 1500);
+            return status.empty() ? "Looking for the match on Logos Delivery…" : status;
+        }
         if (r.phase() == "waiting for the roster") {
+            listen(r, side ? 1500 : 5000);
             if (side == 0) {
                 auto joins = r.joins();
                 std::string why;
                 if (!joins.empty() && p.roster({p.key().pub(), joins.front().pub}, why)) return "Starting the match…";
-                return "Waiting for a player to join…";
+                return status.empty() ? "Waiting for a player to join…" : status;
             }
-            return "Waiting for the host to start the match…";
+            return status.empty() ? "Waiting for the host to start the match…" : status;
         }
         if (p.seat() != side) { fault = "This match already has two players."; return ""; }
+        if (broken(r)) return "";
 
         auto* rules = static_cast<const duel::Rules*>(r.game());
-        // The rival's turn plays back at 1.5x while aiming and moving; only a backlog of more than one
-        // part (after a restart, say) is caught up faster.
-        int budget = rules->parts.size() > shown + 1 ? duel::kCatchUpPerFrame : 1 + int(shown < rules->parts.size() && match->phase()==Phase::Turn && (++replayFrame%2)==0);
-        while (budget > 0 && shown < rules->parts.size() && pending.empty()) {
+        if (shown > rules->parts.size()) { fault = "The match changed under us. Leave and start a new one."; return ""; }
+        for (int budget = playback(*rules, skip); budget > 0 && shown < rules->parts.size();) {
             const auto& keys = rules->parts[shown].second;
             while (budget > 0 && consumed < keys.size() && fault.empty()) { advance(keys[consumed++]); budget--; }
             if (consumed == keys.size()) { shown++; consumed = 0; }
             if (!fault.empty()) return "";
+            if (duel::steerable(*match) && rules->parts.size() == shown) break;
         }
-        const bool caughtUp = shown == rules->parts.size() && consumed == 0;
-        if (caughtUp && pending.empty() && match->stateHash32() != rules->g.stateHash32()) {
-            fault = "Replay mismatch. Leave and start a new match.";
-            return "";
+        if (shown < rules->parts.size()) return "";
+        halves = 0;
+        returning = false;
+        if (pending.empty() && agreed != shown) {
+            agreed = shown;
+            if (match->stateHash32() != rules->g.stateHash32()) { fault = "Replay mismatch. Leave and start a new match."; return ""; }
         }
-        if (caughtUp && r.over()) {
-            ended = true;
-            winners = r.winners();
-            return "";
-        }
-        if (!caughtUp) return "";
+        if (r.over()) { end(r.winners()); return ""; }
 
-        bool mine = false;
-        for (auto& d : r.due()) if (d.seat == side) mine = true;
-        if (mine) {
-            if (pending.empty()) pendingTurn = match->turnsPlayed();
-            advance(input);
-            pending.push_back(input);
-            const bool turnOver = duel::finished(*match) || match->turnsPlayed() != pendingTurn;
-            if (turnOver || pending.size() >= duel::kMaxKeys || duel::encode(pending).dump().size() >= duel::kPartBytes) {
-                std::string why;
-                const size_t before = rules->parts.size();
-                p.act("turn", duel::encode(pending), why);
-                // Kept means played, even if the network refused it for now: tick() sends it again.
-                rules = static_cast<const duel::Rules*>(r.game());
-                if (!rules || rules->parts.size() != before + 1) { fault = "Your move wasn't accepted (" + why + ")."; return ""; }
-                pending.clear();
-                shown = rules->parts.size();
-                if (r.over()) { ended = true; winners = r.winners(); }
-            }
-            return "";
-        }
-        // The rival is due. Past the deadline, the match is ours (two players: a skip is an exit).
         for (auto& d : r.due()) {
-            if (d.seat == side) continue;
-            const int64_t since = r.dueSince(d.seat), now = nowMs();
-            if (now >= since + r.deadline(d.slot)) {
-                std::string why;
-                p.skip(d.seat, why);
-                if (r.over()) { ended = true; winners = r.winners(); }
+            if (d.seat == side) {
+                if (mineRound != r.round()) { mineRound = r.round(); mineSince = nowMs(); }
+                steer(p, input);
                 return "";
             }
-            if (now >= since + 1000LL * params_.turnSeconds + 45000)
-                return "Waiting for the other player… (" + std::to_string((since + r.deadline(d.slot) - now) / 1000) + " s until you win)";
+            // The rival is due. Past the deadline, the match is ours (two players: a skip is an exit).
+            listen(r, 10000);
+            const int64_t since = r.dueSince(d.seat), now = nowMs(), left = since + r.deadline(d.slot) - now;
+            if (left <= 0) {
+                std::string why;
+                p.skip(d.seat, why);
+                if (r.over()) end(r.winners(), "rival left");
+                return "";
+            }
+            const int64_t quiet = now - std::max(since, heardAt);
+            if (status.empty() && quiet >= 1000LL * params_.turnSeconds + 8000)
+                status = "No word from the other player for " + std::to_string(quiet / 1000) + " s. You win in " + std::to_string(left / 1000) + " s.";
+            if (quiet >= 1000LL * params_.turnSeconds + 40000)
+                return "Waiting for the other player… (" + std::to_string(left / 1000) + " s until you win)";
         }
         return "";
     }
 
 public:
     std::string id, invite, seed;
+    duel::Pace pace;
+    bool threads = true;                   // off for tests in simulated time
     ~Duel() = default;
     void leave() {
         if (shared || !live) return;
@@ -297,27 +521,33 @@ public:
             if (p.room().phase() == "playing" && p.seat() >= 0) p.leave(why);
             return 0;
         });
+        if (!dir_.empty()) ::unlink(duel::lastFile(dir_).c_str());
     }
     const CooDEtatGame& game() const { return *match; }
     Json start(const std::string& mode, const std::string& code, Params params, const std::function<std::unique_ptr<gk::mp::Net>()>& net,
-               const std::string& dataDir) {
+               const std::string& dataDir, const std::function<std::string(const std::string&)>& outcome = {}) {
         shared = mode == "local";
-        side = mode == "join" ? 1 : 0;
-        std::array<unsigned char, duel::kInviteBytes> settings{};
+        dir_ = dataDir;
+        duel::Place place;
         std::string room;
-        if (side) {
-            std::vector<unsigned char> bytes(duel::kInviteBytes + 32);
-            if (code.size() != 2 * bytes.size() ||
+        if (mode == "join") {
+            std::vector<unsigned char> bytes(duel::kInviteHex / 2);
+            if (code.size() != duel::kInviteHex ||
                 sodium_hex2bin(bytes.data(), bytes.size(), code.c_str(), code.size(), nullptr, nullptr, nullptr) ||
                 !duel::unpack(bytes.data(), params_))
                 return {{"ok", false}, {"error", "Check the invite and game version."}};
             room = gk::toHex(bytes.data() + duel::kInviteBytes, 32);
+            resumed = returning = duel::loadPlace(dataDir, room, place);   // our own seat, host's or guest's, after a restart
+            if (!resumed) { place.side = 1; place.key = gk::mp::Key::make(); }
+            std::copy_n(bytes.begin(), duel::kInviteBytes, place.settings.begin());
+            std::copy_n(bytes.begin() + duel::kInviteBytes + 32, duel::kSecretBytes, place.secret.begin());
         } else {
             params.pvp = true;
             params.enemyPigeons = params.playerPigeons;
-            settings = duel::pack(params);
-            if (!duel::unpack(settings.data(), params_)) return {{"ok", false}, {"error", "Invalid multiplayer settings"}};
+            place.settings = duel::pack(params);
+            if (!duel::unpack(place.settings.data(), params_)) return {{"ok", false}, {"error", "Invalid multiplayer settings"}};
         }
+        side = place.side;
         if (shared) {
             unsigned char r[32];
             randombytes_buf(r, sizeof r);
@@ -325,46 +555,55 @@ public:
         } else {
             auto link = net ? net() : nullptr;
             if (!link) return {{"ok", false}, {"error", "Logos Delivery unavailable"}};
-            live = std::make_unique<gk::mp::LivePlayer>(duel::mpSpec(), duel::loadKey(dataDir), std::move(link), dataDir);
-            if (side) {
+            duel::forgetOld(dataDir);
+            if (mode != "join") {
+                place.key = gk::mp::Key::make();
+                randombytes_buf(place.secret.data(), place.secret.size());
+            }
+            auto line = std::make_unique<duel::Line>(std::move(link), duel::lineKey(place.secret.data()), threads, outcome);
+            wire = line->wire();
+            live = std::make_unique<gk::mp::LivePlayer>(duel::mpSpec(), place.key, std::move(line), dataDir);
+            if (mode == "join") {
                 live->with([&](gk::mp::Player& p) {
                     p.join(room);
                     std::string why;
-                    return p.requestSeat("", why);
+                    return side == 1 && p.requestSeat("", why);
                 });
             } else {
                 gk::mp::OpenRules rules;
-                rules.rules = spec().rulesVersion;
+                rules.rules = duel::mpSpec().rulesVersion;
                 rules.params = params_.toJson();
-                rules.deadlines = {{"*", deadlineMs()}};
+                rules.deadlines = duel::deadlines(params_);
                 room = live->with([&](gk::mp::Player& p) { return p.create(rules); });
-                std::vector<unsigned char> bytes(settings.begin(), settings.end());
-                for (size_t i = 0; i < 64; i += 2) bytes.push_back((unsigned char)std::stoi(room.substr(i, 2), nullptr, 16));
-                invite = gk::toHex(bytes.data(), bytes.size());
             }
+            invite = place.invite(room);
+            if (!resumed) duel::savePlace(dataDir, room, place);
+            if (!dataDir.empty()) duel::writePrivate(duel::lastFile(dataDir), invite);
             seed = room;
         }
         id = "duel-" + seed.substr(0, 24);
         match = std::make_unique<CooDEtatGame>(seed, params_);
-        return {{"ok", true}, {"gameId", id}, {"params", params_.toJson()}, {"duel", mode}, {"side", side},
-                {"nameSeed", seed.substr(0, 7)}, {"claimable", false}, {"invite", mode == "host" ? invite : ""}};
+        const char* as = shared ? "local" : side ? "join" : "host";
+        return {{"ok", true}, {"gameId", id}, {"params", params_.toJson()}, {"duel", as}, {"side", side},
+                {"nameSeed", seed.substr(0, 7)}, {"claimable", false}, {"invite", shared || side ? "" : invite}};
     }
-    Json frame(int input, const gk::HostConfig& cfg) {
+    // skip: run through the rival's turn. Nobody else is asked, nothing is sent.
+    Json frame(int input, const gk::HostConfig& cfg, bool skip = false) {
         std::lock_guard<std::mutex> lock(gameMutex);
         auto& g = *match;
         std::string waiting;
         if (!done() && fault.empty()) {
             if (shared) advance(input);
-            else waiting = live->with([&](gk::mp::Player& p) { return sync(p, input); });
+            else waiting = live->with([&](gk::mp::Player& p) { return sync(p, input, skip); });
+            if (!shared && !ended && duel::finished(g)) end({});   // by the rules: they name the winner
         }
         bool firstWon, secondWon;
         if (ended && !winners.empty()) { firstWon = winners[0] == 0; secondWon = winners[0] == 1; }
         else { firstWon = g.won() || g.phase() == Phase::VictoryDigest; secondWon = g.why() == "defeated"; }
-        std::string why = g.why();
-        if (ended && !duel::finished(g)) why = (firstWon && side == 0) || (secondWon && side == 1) ? "rival left" : "you left";
         Json out = {{"ok", true}, {"tick", g.tick()}, {"seconds", g.tick() / kTickHz}, {"over", done()},
                     {"won", shared ? (firstWon || secondWon) : (side ? secondWon : firstWon)}, {"winner", firstWon ? 0 : secondWon ? 1 : -1},
-                    {"why", why}, {"closed", !fault.empty()}, {"waiting", fault.empty() ? waiting : fault}, {"check", {{"state", "done"}}}};
+                    {"why", ended && !ending.empty() ? ending : g.why()}, {"closed", !fault.empty()}, {"waiting", fault.empty() ? waiting : fault},
+                    {"status", status}, {"check", {{"state", "done"}}}};
         cfg.picture(g, out);
         return out;
     }
