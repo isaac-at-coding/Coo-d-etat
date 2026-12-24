@@ -14,6 +14,8 @@ Item {
     property real lean:0
     property real slap:0
     property bool gripping:false
+    property real leg:0                    // the front leg on its own
+    property real preen:0                  // the wing on its own: up to the chest (1), the chin (3), stretched back (-1.5)
     property real aim:0
 
     property bool tucked:false
@@ -28,7 +30,7 @@ Item {
             Item {
                 visible:!bird.riding
                 x:46+index*14; y:80
-                rotation:bird.flying?36:bird.walking?Math.sin(bird.clock*.55)*27*(index?1:-1):0
+                rotation:bird.flying?36:bird.walking?Math.sin(bird.clock*.55)*27*(index?1:-1):index?-bird.leg:0
                 Rectangle {width:5;height:14;radius:2;color:"#ef9a30";border.color:"#4f3340";border.width:1.4}
                 Rectangle {x:-3;y:10;width:16;height:6;radius:3;color:"#ffbd3b";border.color:"#462c3a";border.width:1.5}
             }
@@ -111,7 +113,7 @@ Item {
                 readonly property real fold:Math.max(0,Math.cos(strokePhase))
                 transform:[
                     Scale {origin.x:54;origin.y:55;xScale:bird.slap>0?1+.68*bird.slap:bird.flying?1.29-.30*wing.fold:bird.gripping?.64:1;yScale:bird.flying?1.03-.20*wing.fold:1},
-                    Rotation {origin.x:54;origin.y:55;angle:bird.slap>0?-157*bird.slap:bird.flying?38+wing.lift*65:bird.tucked?-25:bird.gripping?-58:bird.walking?Math.cos(bird.clock*.55)*6:0}
+                    Rotation {origin.x:54;origin.y:55;angle:bird.slap>0?-157*bird.slap:bird.flying?38+wing.lift*65:bird.tucked?-25:bird.preen?-52*bird.preen:bird.gripping?-58:bird.walking?Math.cos(bird.clock*.55)*6:0}
                 ]
                 onPaint:{
                     const c=getContext("2d");c.reset();c.scale(2,2)

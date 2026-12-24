@@ -84,6 +84,22 @@ CooShell {
     }
     onPausedChanged: if (!paused) { guide=false; forceActiveFocus() }
     onMyTurnChanged: { targetSlot=-1; manual=false }
+    // Nothing flies, burns, ticks or is being fired: the birds have time for themselves. Never part of the match.
+    readonly property bool calm: screen==="play" && !paused && !!fr && st.phase===0 && !st.charging && !st.pecking && st.hookX<0 &&
+        !(fr.projectiles||[]).length && !(fr.blasts||[]).length && !(fr.mines||[]).some(m=>m.triggered)
+    readonly property int turnNo: st.turns ?? 0
+    property int calmFrom: -1
+    property int calledAt: -1000           // when a player of this keyboard was called, and the flock that was
+    property int calledTeam: 0
+    // A new turn ends the calm for a moment too: long enough for every bird to stand straight again.
+    property int calmAfter: 0
+    onCalmChanged: if(!calm) calmFrom=-1
+    onFrameNoChanged: if(calm && calmFrom<0 && frameNo>=calmAfter) calmFrom=frameNo
+    onScreenChanged: if(screen==="starting") { calmFrom=-1; calmAfter=0; calledAt=-1000 }
+    onTurnNoChanged: {
+        calmFrom=-1; calmAfter=frameNo+5
+        if(screen==="play" && fr && (localDuel || st.activeTeam===side)) { calledTeam=st.activeTeam; calledAt=frameNo }
+    }
     inputFn: function () {
         if(root.networkDuel && (!root.activeNow || root.paused || root.fr?.waiting || root.rivalTurn))return {fast:root.kFast}
         if(root.finishing) return {done:true}
@@ -838,7 +854,9 @@ CooShell {
                     BirdPose {
                         anchors.fill:parent
                         visible: (!!entry.alive && !entry.inRocket) || fallOut.running
-                        bird:entry; slot:index; tick:root.fr?.tick || 0
+                        bird:entry; slot:index; tick:root.fr?.tick || 0; clock:root.frameNo; calmFrom:root.calmFrom
+                        pondering:root.rivalThinking && root.st.activePigeon===index
+                        calledAt:entry.team===root.calledTeam ? root.calledAt : -1000
                         waiting:root.st.activePigeon!==index
                         tool: index===root.st.activePigeon && root.st.phase===0 ? root.selected : -1
                         drilling:index===root.st.activePigeon && !!root.st.pecking
