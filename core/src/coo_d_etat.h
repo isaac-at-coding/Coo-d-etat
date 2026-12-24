@@ -19,6 +19,7 @@ constexpr int kTickHz = 30;
 constexpr int kSuddenTick=5*60*kTickHz;
 constexpr int kPeckRangeFp=375*kFp*7/20; // 131.25 world units
 constexpr int kFowlitzerCrater=64, kFowlitzerRange=96;
+constexpr int kRunAfter=6, kRunLook=16; // ticks until a walk becomes a run (2 px a tick), px it looks ahead
 constexpr int kAirdropNear=180; // px before its first load the squadron slows down
 // 2.4 points per airborne second. Flapping provides a longer grace period.
 constexpr int fallDamage(int ticks,bool flapped=false) {
@@ -278,6 +279,8 @@ private:
     void stepMines();
     void stepPigeons();
     void stepAnimations();
+    bool stride(int& x, int& y, int dir) const;
+    bool clearRun(int x, int y, int dir) const;
     bool explode(int cx, int cy, int radius, int maxDmg, int knockback, BlastKind kind, int directHitIdx = -1, int pushDirection = 0);
     void carveCrater(int cx, int cy, int radius, BlastKind kind);
     void damagePigeon(Pigeon& p, int dmg);
@@ -348,6 +351,7 @@ private:
     int lastInput_ = 0;
     int prevInput_ = 0;
 
+    int walked_ = 0;                    // ticks the active bird has walked one way
     int aiWait_ = 0;
     int aiTargetDeg_ = 45;
     int aiTargetPower_ = 60;

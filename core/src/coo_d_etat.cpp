@@ -423,6 +423,7 @@ void CooDEtatGame::startTurn(uint8_t team) {
     shotsLeft_ = 1;
     aiPlanned_ = false;
     aiWait_ = 6;
+    walked_ = 0;
 
     // Gradual wind shift between turns (-3..+3), clamped to [-12, 12]
     if (turnsPlayed_ > 0) {
@@ -553,6 +554,35 @@ std::string CooDEtatGame::step(int input, const std::vector<int64_t>& digests) {
     return "";
 }
 
+// One pixel along the ground. False at a wall and at the end of the world.
+bool CooDEtatGame::stride(int& x, int& y, int dir) const {
+    const int nx = x + dir;
+    if (nx < 0 || nx >= kW) return false;
+    int climb = 0;
+    while (climb <= 5 && solid(nx, y - climb)) ++climb;
+    if (climb > 5) return false;
+    x = nx; y -= climb;
+    if (climb == 0) {
+        int drop = 0;
+        while (drop < 4 && !solid(nx, y + drop + 1)) ++drop;
+        if (solid(nx, y + drop + 1)) y += drop;
+    }
+    return true;
+}
+
+// No deep drop and no sleeping mine close ahead: a bird that runs can still be stopped in time.
+bool CooDEtatGame::clearRun(int x, int y, int dir) const {
+    for (const auto& m : mines_)
+        if (m.active && !m.triggered && (m.x / kFp - x) * dir > 0 && (m.x / kFp - x) * dir < 13 + kRunLook && std::abs(m.y / kFp - y) < 40) return false;
+    for (int i = 0; i < kRunLook && stride(x, y, dir); ++i) {
+        int drop = 0;
+        while (drop <= 20 && !solid(x, y + 1 + drop)) ++drop;
+        if (drop > 20) return false;
+        y += drop;
+    }
+    return true;
+}
+
 void CooDEtatGame::finishAttack() {
     charging_=false; charge_=0;
     if(pigeons_[activePigeon_].alive && (activeTeam_==0 || params_.pvp)){
@@ -658,25 +688,19 @@ void CooDEtatGame::handleControlInput(int in, int prevIn) {
 
     if(phase_==Phase::Turn && weapon_==Weapon::Peck && (in&kInFire)) { peck(p,in); return; }
     int moveDir = ((in & kInRight) ? 1 : 0) - ((in & kInLeft) ? 1 : 0);
+    if (!moveDir) walked_ = 0;
 
     if (!charging_) {
         if (p.grounded) {
             if (moveDir != 0) {
+                walked_ = p.facing == moveDir ? walked_ + 1 : 1;
                 p.facing = static_cast<int8_t>(moveDir);
-                int px = p.x / kFp, py = p.y / kFp, nx = px + moveDir;
-                if (nx >= 0 && nx < kW) {
-                    int climb = 0;
-                    while (climb <= 5 && solid(nx, py - climb)) ++climb;
-                    if (climb <= 5) {
-                        int ny = py - climb;
-                        if (climb == 0) {
-                            int drop = 0;
-                            while (drop < 4 && !solid(nx, ny + drop + 1)) ++drop;
-                            if (solid(nx, ny + drop + 1)) ny += drop;
-                        }
-                        p.x = nx * kFp; p.y = ny * kFp; p.descentTicks = 0;
-                        if (p.anim == Anim::Idle) { p.anim = Anim::Walk; p.animTicks = 0; }
-                    }
+                int px = p.x / kFp, py = p.y / kFp;
+                const bool run = walked_ > kRunAfter && clearRun(px, py, moveDir);
+                if (stride(px, py, moveDir)) {
+                    if (p.anim == Anim::Idle) { p.anim = Anim::Walk; p.animTicks = 0; }
+                    if (run && solid(px, py + 1) && stride(px, py, moveDir)) ++p.animTicks;
+                    p.x = px * kFp; p.y = py * kFp; p.descentTicks = 0;
                 }
             } else if (p.anim == Anim::Walk) {
                 p.anim = Anim::Idle; p.animTicks = 0;
@@ -1450,7 +1474,7 @@ uint32_t CooDEtatGame::stateHash32() const {
     h = fnvMix(h, static_cast<uint32_t>(turnTicks_));
     h = fnvMix(h, static_cast<uint32_t>(chunks_));
     h = fnvMix(h, static_cast<uint32_t>(queue_.size()));
-    for(int v:{params_.weather,waterY_,tideTicks_,edge_,strikeX_,strikeY_,int(weapon_),charge_,shotsLeft_,int(planted_),int(secondShot_),peckBudget_,peckTicks_,
+    for(int v:{params_.weather,waterY_,tideTicks_,edge_,strikeX_,strikeY_,int(weapon_),charge_,shotsLeft_,int(planted_),int(secondShot_),walked_,peckBudget_,peckTicks_,
                nextSupplyTurn_,supply_.x,supply_.y,supply_.reward,int(supply_.active),int(supply_.landed)}) h=fnvMix(h,v);
     for(int t:{0,1}) for(int v:{mineAmmo_[t],heavyAmmo_[t],airdropAmmo_[t],clusterAmmo_[t],kamikazeAmmo_[t]}) h=fnvMix(h,v);
     h=fnvMix(h,hookX_+1);

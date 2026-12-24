@@ -24,15 +24,9 @@ int main(){
         for(int in:{0,kInAimUp,kInAimDown,kInJump,kInJump|kInLeft,kInFire,kInLeft|kInAimUp})
             for(bool fast:{false,true}) assert(t.ticks(g,in,false,fast)==1);
     }
-    {   // A tap is a step; a long walk picks up, but not while the clock runs out.
-        p.turnSeconds=10;
+    {   // So is a walk, however long: the bird itself runs, see movement_test.
         CooDEtatGame g(seed,p); Tempo t;
-        for(int i=0;i<5;++i) assert(frame(g,t,kInLeft)==1);
-        assert(g.pigeons()[g.activePigeonIdx()].grounded && frame(g,t,kInLeft)==2);
-        assert(frame(g,t,0)==1 && frame(g,t,kInLeft)==1);
-        while(g.turnTicks()>8*kTickHz) frame(g,t,kInLeft);
-        for(int i=0;i<20;++i) assert(frame(g,t,kInLeft)==1);
-        p.turnSeconds=20;
+        while(g.phase()==Phase::Turn) assert(frame(g,t,kInLeft)==1);
     }
     {   // A shot: leaves and lands in real time, travels at double speed. The retreat is the player's.
         CooDEtatGame g(seed,p); Tempo t;
