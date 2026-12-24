@@ -107,7 +107,7 @@ CooShell {
     wonText: function (f) { return "Coo complete in " + f.seconds + " s" }
 
     prepareFn: function (info, done, fail) {
-        toolPressUntil=-1; finishedTurn=-1; smoke=[]; reloadTimer.stop(); prior=null; lastPeck=-20; waterLosses=0; splashView.stop(); terrainCanvas.applied=-1; root.reverseDrop=false; root.lvl = null; root.drawnCraters = -1; root.zoom = 1.0; root.manual=false; root.names=[]; root.clearKeys(); root.targetSlot=-1; root.pulse=false; root.guide=false; intro.restart()
+        toolPressUntil=-1; finishedTurn=-1; bangTick=-1000; smoke=[]; reloadTimer.stop(); prior=null; lastPeck=-20; waterLosses=0; splashView.stop(); terrainCanvas.applied=-1; root.reverseDrop=false; root.lvl = null; root.drawnCraters = -1; root.zoom = 1.0; root.manual=false; root.names=[]; root.clearKeys(); root.targetSlot=-1; root.pulse=false; root.guide=false; intro.restart()
         root.call("level", [info.gameId], function (raw) {
             const t = root.parse(raw)
             if (!t || !t.ok) { fail("No map: " + ((t && t.error) || "no answer")); return }
@@ -140,6 +140,8 @@ CooShell {
         }
         audioFrame(f)
         waterLosses=lost
+        const blast=f.blasts[f.blasts.length-1]
+        if(blast && blast[4]-blast[3]<4){ root.bang=Qt.point(blast[0],blast[1]); root.bangTick=f.tick }
         if (root.names.length===0 && f.pigeons) root.assignNames(f.pigeons)
         if (root.selected===root.targetSlot || !root.myTurn) root.targetSlot=-1
         if (!root.rivalTurn || worldLayer.tracking) {
@@ -332,11 +334,22 @@ CooShell {
         else if(f.pigeons.some((b,i)=>b.landedAt!==a.pigeons[i]?.landedAt)) cue("land")
     }
 
+    // Where the last thing blew up. The camera stays for what it did, unless the player wants to move.
+    property point bang
+    property int bangTick: -1000
+    readonly property bool aftermath: (fr?.tick||0)-bangTick<45 && st.phase!==0 &&
+        !(st.phase===4 && !rivalTurn && (kLeft || kRight || kJump))
+    // A bird sent flying is the better picture.
+    function thrown() { return fr.pigeons.find(b=>b.alive && b.knocked && !b.grounded && Math.abs(b.x-bang.x)<260) || bang }
+    // Look a little ahead of a shot, to where it is going.
+    function ahead(v,most) { return Math.max(-most,Math.min(most,(v||0)/256*9)) }
+
     function cameraFocusX() {
         const f = root.fr
         if (!f) return root.rw / 2
         const projs = f.projectiles || []
-        if (projs.length > 0) return projs[0].x
+        if (projs.length > 0) return projs[0].x+ahead(projs[0].vx,90)
+        if (aftermath) return thrown().x
         const ads = f.airdrops || []
         if (ads.length > 0) return ads[0].x
         const pgs = f.pigeons || []
@@ -349,7 +362,8 @@ CooShell {
         const f = root.fr
         if (!f) return root.rh / 2
         const projs = f.projectiles || []
-        if (projs.length > 0) return projs[0].y
+        if (projs.length > 0) return projs[0].y+ahead(projs[0].vy,50)
+        if (aftermath) return thrown().y-12
         const pgs = f.pigeons || []
         const ap = root.st.activePigeon
         if (ap !== undefined && ap >= 0 && ap < pgs.length && pgs[ap].alive) return pgs[ap].y - 12
@@ -618,12 +632,22 @@ CooShell {
             readonly property bool widen: rival && !tracking && (
                 Math.abs(root.cameraFocusX()-root.lastX)*screenBox.baseK*root.zoom > screenBox.width*.41 ||
                 Math.abs(root.cameraFocusY()-root.lastY)*screenBox.baseK*root.zoom > screenBox.height*.37)
-            property real followX: rival && !tracking ? root.lastX : root.cameraFocusX()
-            property real followY: rival && !tracking ? root.lastY : root.cameraFocusY()
-            Behavior on followX { SmoothedAnimation { velocity: 1150; duration: 200 } }
-            Behavior on followY { SmoothedAnimation { velocity: 900; duration: 200 } }
+            readonly property real focusX: rival && !tracking ? root.lastX : root.cameraFocusX()
+            readonly property real focusY: rival && !tracking ? root.lastY : root.cameraFocusY()
+            property real followX: root.rw/2
+            property real followY: root.rh/2
+            // Closes in on its target a bit in every drawn frame: quick off the mark, soft at the end.
+            FrameAnimation {
+                running: root.screen==="play" && !root.paused && root.activeNow
+                onTriggered: {
+                    const part=1-Math.exp(-Math.min(.1,frameTime)*(worldLayer.tracking?14:10))
+                    const dx=worldLayer.focusX-worldLayer.followX, dy=worldLayer.focusY-worldLayer.followY
+                    worldLayer.followX=Math.abs(dx)<.05 ? worldLayer.focusX : worldLayer.followX+dx*part
+                    worldLayer.followY=Math.abs(dy)<.05 ? worldLayer.focusY : worldLayer.followY+dy*part
+                }
+            }
             scale: screenBox.baseK * (splashView.running || widen && !root.manual ? 1 : root.zoom)
-            Behavior on scale { NumberAnimation { duration: 360; easing.type: Easing.OutCubic } }
+            Behavior on scale { enabled: root.screen==="play"; NumberAnimation { duration: 360; easing.type: Easing.OutCubic } }
             transformOrigin: Item.TopLeft
             function offset(size,span,focus) {
                 return span<=size ? (size-span)/2 : Math.max(size-span,Math.min(0,size/2-focus*scale))
