@@ -3,6 +3,7 @@
 #include "delivery_scores.h"
 #include "rln_claim.h"
 #include "sound.h"
+#include "mp_delivery.h"
 #include <nlohmann/json.hpp>
 
 // Every method is gk::Host's (shared by all gamekit games) or the game's own, registered in
@@ -13,7 +14,8 @@ CooDEtatCoreImpl::CooDEtatCoreImpl() : d(new CooDEtatCorePrivate) {
     // The leaderboard: scores travel on this Basecamp's Logos Delivery node; the board and the
     // nickname live in this module's own data.
     d->host = coo_d_etat::makeHost([this] { return instancePersistencePath(); }, [] { return gk::deliveryTransport("coo_d_etat_core"); },
-                               [] { return std::make_unique<gk::RlnClaim>("coo_d_etat_core", gk::ClaimTarget::fromEnv("COO_D_ETAT")); });
+                               [] { return std::make_unique<gk::RlnClaim>("coo_d_etat_core", gk::ClaimTarget::fromEnv("COO_D_ETAT")); },
+                               [] { return gk::mp::deliveryNet("coo_d_etat_core"); });
 }
 CooDEtatCoreImpl::~CooDEtatCoreImpl() { coo_d_etat::sound::stopAll(); delete d; }
 

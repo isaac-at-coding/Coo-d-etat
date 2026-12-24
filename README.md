@@ -2,13 +2,13 @@
 
 A turn-based artillery game for Logos Basecamp. Lead a flock of pigeons across destructible islands, canyons and rooftops. Play against the computer, share a keyboard or invite a friend over Logos Delivery.
 
-## Multiplayer testing in 0.7.10
+## Local GameKit multiplayer (0.8.0)
 
-Use matching core and UI versions on both Macs and create a fresh invite. The active player sends cumulative inputs roughly every five seconds, with extra updates for attacks and turn changes. Expect a short spectator delay. The game replays received inputs at normal speed and catches up during aiming.
+Adapted from vpavlin's PR #1. Install both 0.8.0 packages on both Macs. Create a new invite. Online turns default to 20 seconds. The opponent normally receives a complete turn, then watches movement and aiming at 1.5× and action at normal speed. Long input streams may be split. Leaving awards the match to the opponent. A missed turn can be recovered within the deadline (three minutes plus twice the configured turn length).
 
-The game limits its own send attempts to 100 per rolling ten minutes per process. It reduces routine updates after 80. Other apps and restarts can affect the available network allowance. Live network testing is ongoing.
+The game uses gk::mp over Delivery. The separate real-time simulation in core/test/rt_duel.sh requires GK_SDK_DIR pointing to GameKit's SDK (tested at dba21cc). It exercises gk::rt with the game engine on a simulated network. The packaged UI does not provide real-time rooms.
 
-## Play the beta on Apple Silicon Macs
+## Play the game on Apple Silicon Macs
 
 1. In Basecamp, open **Package Manager** and choose **Manage Repositories**.
 2. Add this link as a new repository:
@@ -24,9 +24,9 @@ For updates, reload the package list and update both Core and the game. Restart 
 
 ### Playing with a friend
 
-For the published 0.7.10 beta, both players should install both **0.7.10** packages and create a fresh invite. The sudden death rules have changed since the previous public beta. On islands, the sea now rises between turns only, after movement and impacts have finished.
+Both players should install both **0.8.0** packages and create a fresh invite. The sudden death rules have changed since the previous public beta. On islands, the sea now rises between turns only, after movement and impacts have finished.
 
-Private matches use Logos Delivery and do not award RLN membership. If the connection drops, leave the match open while the game tries to reconnect. Recovery has been tested with simulated network interruptions. Live connections can still drop.
+Private matches use Logos Delivery and do not award RLN membership. If the connection drops, leave the match open while the game tries to reconnect. Loopback tests covered shuffled and duplicate messages. Live two-Mac testing is pending.
 
 ### Or install from files
 

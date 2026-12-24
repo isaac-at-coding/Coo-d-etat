@@ -3,16 +3,19 @@
 #include <memory>
 #include <string>
 #include "host.h"
+#include "mp.h"
 
 namespace coo_d_etat {
 class Duel;
 class MatchHost final : public gk::Host {
     gk::HostConfig practiceConfig_;
     std::shared_ptr<Duel> duel_;
-    std::function<std::unique_ptr<gk::ScoreTransport>()> transport_;
+    std::function<std::unique_ptr<gk::mp::Net>()> mpNet_;
+    std::function<std::string()> dataDir_;
     std::shared_ptr<gk::Host> practice_;
 public:
-    explicit MatchHost(const gk::HostConfig& cfg):gk::Host(cfg),practiceConfig_(cfg),transport_(cfg.scoreTransport){
+    MatchHost(const gk::HostConfig& cfg,std::function<std::unique_ptr<gk::mp::Net>()> mpNet)
+        :gk::Host(cfg),practiceConfig_(cfg),mpNet_(std::move(mpNet)),dataDir_(cfg.dataDir){
         practiceConfig_.claimer={};
         practiceConfig_.dataDir={};
         practiceConfig_.scoreTransport={};
@@ -28,6 +31,8 @@ public:
 std::unique_ptr<MatchHost> makeHost(
     std::function<std::string()> dataDir = {},
     std::function<std::unique_ptr<gk::ScoreTransport>()> transport = {},
-    std::function<std::unique_ptr<gk::Claimer>()> claimer = {}
+    std::function<std::unique_ptr<gk::Claimer>()> claimer = {},
+    // Online matches (gk::mp): the network they run on.
+    std::function<std::unique_ptr<gk::mp::Net>()> mpNet = {}
 );
 } // namespace coo_d_etat

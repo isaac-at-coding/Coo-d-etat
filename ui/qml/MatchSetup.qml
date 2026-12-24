@@ -34,7 +34,7 @@ Rectangle {
     }
     function go(){
         if(soloBuild) mode=0
-        if(joining && code.text.trim().length!==42){code.forceActiveFocus();return}
+        if(joining && code.text.trim().length!==74){code.forceActiveFocus();return}
         launch(training||custom||mode!==0,custom?{teamSize:birds,turnSeconds:seconds[timeIndex],wind:windy,crates:supplies,weather:weather,env:terrain-1}:null,["","local","host","join"][mode],code.text.trim())
     }
     function key(k){
@@ -81,7 +81,7 @@ Rectangle {
             visible:setup.joining;x:23;y:126;width:414;height:48;radius:11;color:"#f4f7fb"
             TextInput {
                 id:code;anchors.fill:parent;anchors.margins:12;verticalAlignment:TextInput.AlignVCenter
-                color:"#122c47";font.pixelSize:15;clip:true;selectByMouse:true;maximumLength:64
+                color:"#122c47";font.pixelSize:15;clip:true;selectByMouse:true;maximumLength:80
                 onAccepted:setup.go()
                 Text {visible:!code.text;text:"Paste your match invite";color:"#557083";anchors.verticalCenter:parent.verticalCenter}
             }
@@ -116,7 +116,7 @@ Rectangle {
         }
         Text {x:30;y:setup.joining?192:465;width:setup.joining?400:290;wrapMode:Text.Wrap;color:"#bcd8ea";font.pixelSize:14
             text:setup.joining?"Join an unranked match on Logos Delivery. The host chooses the rules.":setup.mode===2?"Invite a friend through Logos Delivery. Unranked, no RLN claim.":setup.mode===1?"Two players, one keyboard. Swap when the flock changes.":setup.weather===1?"Lightning hits every 10s. Avoid the flash zone and nearby mines.":setup.custom?"Custom rules use Practice. No RLN claim.":setup.training?"Unranked match against the AI. No RLN claim.":"Standard rules against the AI. RLN claims require a live connection."}
-        Chip {visible:!setup.joining;x:338;y:465;width:92;label:"Reset";onTapped:{setup.weather=0;setup.birds=4;setup.timeIndex=2;setup.terrain=0;setup.windy=setup.supplies=true}}
+        Chip {visible:!setup.joining;x:338;y:465;width:92;label:"Reset";onTapped:{setup.weather=0;setup.birds=4;setup.setup.timeIndex=setup.mode===2?4:2;setup.terrain=0;setup.windy=setup.supplies=true}}
         MenuAction {x:25;y:setup.joining?248:528;width:410;height:53;primary:true;label:setup.mode===1?"Start pass & play":setup.mode===2?"Create invite":setup.joining?"Join match":setup.custom||setup.training?"Start practice":"Play";onTapped:setup.go()}
     }
 }
