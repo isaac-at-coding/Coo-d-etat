@@ -118,8 +118,10 @@ struct Wire {
                 if (msg.contains("when") && msg["when"].is_number_integer()) {
                     using namespace std::chrono;
                     const int64_t now = duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
-                    const int64_t ahead = msg["when"].get<int64_t>() - now;
-                    aheadMs = ahead > gk::mp::kSkewMs ? ahead : 0;
+                    // Another year is no clock that is wrong, and too large to count with.
+                    const int64_t when = msg["when"].get<int64_t>(), year = 366LL * 24 * 3600 * 1000;
+                    if (msg["when"].get<double>() > (double)(now + year) || when < 0) return;
+                    aheadMs = when - now > gk::mp::kSkewMs ? when - now : 0;
                 }
             }
             pass = on;

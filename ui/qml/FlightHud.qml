@@ -186,6 +186,29 @@ Item {
                 text: modelData.label
                 font:metrics.font; color: "white"
             }
+            // Nothing to show yet: the player at the other end is making up their mind.
+            Rectangle {
+                visible: parent.current && game.rivalThinking
+                x:parent.width+4; width:32; height:18; radius:9; color:hud.navy; border.color:"#88ffffff"
+                Row {
+                    anchors.centerIn:parent; spacing:3
+                    Repeater {
+                        model:3
+                        Rectangle {
+                            id:dot
+                            required property int index
+                            width:4; height:4; radius:2; color:"white"
+                            SequentialAnimation on opacity {
+                                running:game.rivalThinking && hud.live; loops:Animation.Infinite
+                                PauseAnimation { duration:dot.index*180 }
+                                NumberAnimation { to:.2; duration:260 }
+                                NumberAnimation { to:1; duration:260 }
+                                PauseAnimation { duration:(2-dot.index)*180 }
+                            }
+                        }
+                    }
+                }
+            }
             Text {
                 visible: parent.current; anchors.horizontalCenter: parent.horizontalCenter; y:-28
                 text:"▼"; color:hud.gold; style:Text.Outline; styleColor:"#142c45"; font.pixelSize:23
@@ -252,7 +275,7 @@ Item {
         Text {
             id:turn; anchors.centerIn:parent; font.bold:true; font.pixelSize:hud.width<620?11:15
             color:hud.s.turnSec<=5?hud.gold:"white"
-            text:hud.s.phase===4?"RETREAT    "+hud.s.turnSec+"s":hud.s.phase===3?"Verifying match…":(game.localDuel?(hud.s.activeTeam===1?"THE JUNTA":"THE ESTABLISHMENT"):game.rivalTurn?"RIVAL TURN":"YOUR TURN")+"    "+(hud.s.turnSec||0)+"s"
+            text:hud.s.phase===4?"RETREAT    "+hud.s.turnSec+"s":hud.s.phase===3?"Verifying match…":game.rivalThinking?"RIVAL TURN":(game.localDuel?(hud.s.activeTeam===1?"THE JUNTA":"THE ESTABLISHMENT"):game.rivalTurn?"RIVAL TURN":"YOUR TURN")+"    "+(hud.s.turnSec||0)+"s"
         }
     }
     Row {
@@ -277,9 +300,9 @@ Item {
                     required property int index
                     required property var modelData
                     width:hud.slot; height:width
-                    readonly property int ammo:modelData.ammoKey?(hud.s[modelData.ammoKey]||0):-1
-                    readonly property bool picked: game.selected===index
-                    opacity:ammo===0 || (index===4 && hud.s.planted) || (hud.s.secondShot && !picked) ? .4:1
+                    readonly property int ammo:modelData.ammoKey?((game.planning?game.fr.next.ammo:hud.s)[modelData.ammoKey]||0):-1
+                    readonly property bool picked: game.planning?game.planItem===index:game.selected===index
+                    opacity:ammo===0 || (!game.planning && ((index===4 && hud.s.planted) || (hud.s.secondShot && !picked))) ? .4:1
                     Rectangle {
                         anchors.fill:parent; anchors.margins:2; radius:10
                         color:parent.picked?"#f6b137":hit.containsMouse?"#416884":"#254560"

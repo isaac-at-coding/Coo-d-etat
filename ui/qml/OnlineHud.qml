@@ -18,6 +18,7 @@ Item {
     property real angle: 0
     property bool aimed: false
     readonly property bool planned: item>=0 || aimed
+    readonly property bool thinking: watching && still && game.st.phase===0
     property int turning: 0                // +1 / -1 while a key is down
     property var goal: null                // the angle still to be reached in the own turn
     property int planner: -1               // the bird it was made for: it may die before its turn
@@ -35,12 +36,14 @@ Item {
         if(!down) { if(turning===d) turning=0 }
         else if(next) {
             if(!aimed) { angle=next.aim; aimed=true }
-            turning=d; turn()
+            turning=d; turn(); hold.restart()
         }
         return true
     }
     function turn() { angle=Math.max(-75,Math.min(80,angle+3*turning)) }
-    Timer { interval:33; repeat:true; running:online.turning!==0 && online.watching; onTriggered:online.turn() }
+    // As in the own turn: a tap is one step, holding the key turns on.
+    Timer { id: hold; interval:150 }
+    Timer { interval:33; repeat:true; running:online.turning!==0 && online.watching && !hold.running; onTriggered:online.turn() }
 
     // The own turn begins with what was planned, unless the player does something else.
     Connections {
@@ -108,7 +111,7 @@ Item {
         readonly property string notice: online.game.fr?.status||""
         visible: online.game.screen==="play" && online.game.networkDuel && !online.game.fr?.waiting && (notice!=="" || (online.watching && online.still))
         y: 100
-        text: notice || "Waiting for their move…"
+        text: notice || (online.thinking ? (online.game.names[online.game.st.activePigeon]||"The rival")+" is thinking…" : "Waiting for their move…")
         tint: notice ? "#ffc86a" : "white"
         SequentialAnimation on opacity {
             running: online.still && online.watching; loops: Animation.Infinite; alwaysRunToEnd: true

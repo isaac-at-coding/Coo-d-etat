@@ -64,6 +64,10 @@ CooShell {
             return pool.splice(Math.floor((info?.nameSeed?seed/2147483647:Math.random())*pool.length),1)[0]
         })
     }
+    // While the other flock plays online, the item bar is for the own next turn.
+    readonly property bool planning: networkDuel && rivalTurn && !!fr?.next
+    readonly property int planItem: online.item
+    readonly property bool rivalThinking: online.thinking
     function choose(i) {
         if (rivalTurn) { online.plan(i); return }
         if (!myTurn || paused || st.charging || kFire || i<0 || i>=weapons.length) return
