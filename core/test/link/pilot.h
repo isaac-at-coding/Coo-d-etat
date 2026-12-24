@@ -8,12 +8,15 @@ namespace coo_d_etat {
 
 // How long they think: 1 = 0.8 to 3.3 s of looking and 0.5 to 3.7 s along the aim. A slow one hurries when the clock runs out.
 inline double thinking = 1;
+// Somebody who is on the move for some five seconds before every shot: to and fro, with short stops, aiming in between.
+inline bool restless = false;
 
 class Pilot {
     uint64_t seed;
     int turn = -1, step = 0, left = 0;
     int look = 0, walk = 0, dir = 1, slot = 0, deg = 30, settle = 0, power = 60, away = 0;
     bool sleepy = false, fired = false;
+    int busy = 0;
     void plan(const CooDEtatGame& g) {
         std::mt19937_64 r(seed * 1000003u + (uint64_t)g.turnsPlayed());
         auto in = [&](int lo, int hi) { return lo + (int)(r() % (uint64_t)(hi - lo + 1)); };
@@ -28,6 +31,7 @@ class Pilot {
         settle = (int)(thinking * in(15, 110));                // looking along the aim: 0.5 to 3.7 s
         power = in(35, 95);
         away = in(20, 80);
+        busy = restless ? in(110, 170) : 0;
         // Usually turn towards the nearest rival.
         const auto& me = g.pigeons()[(size_t)g.activePigeonIdx()];
         int best = 1 << 30;
@@ -45,7 +49,8 @@ public:
         if (g.phase() != Phase::Turn) return 0;
         if (g.turnTicks() < 150 && thinking > 1 && !sleepy) look = walk = settle = 0;
         if (look-- > 0 || sleepy) return 0;
-        if (walk-- > 0) return dir > 0 ? kInRight : kInLeft;
+        if (busy-- > 0) return busy % 45 < 5 ? 0 : busy % 45 < 14 ? (busy / 45 % 2 ? kInAimUp : kInAimDown) : busy / 45 % 2 ? kInRight : kInLeft;
+        if (walk-- > 0 && !restless) return dir > 0 ? kInRight : kInLeft;
         if ((int)g.activeWeapon() != slot && step == 0) { step = 1; return kDropBase + 2 * kW + slot; }
         if (me.facing != face && !g.charging()) return face > 0 ? kInRight : kInLeft;
         if (me.aimDeg < deg - 2 && !g.charging()) return kInAimUp;

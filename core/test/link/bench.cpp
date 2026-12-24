@@ -1,5 +1,5 @@
 // What an online match costs and how long each player waits, over a simulated link.
-// usage: bench [matches per line] [policy] [more settings, as JSON] [how slowly they think]
+// usage: bench [matches per line] [policy] [more settings, as JSON] [how slowly they think; below 0: always on the move]
 #include "match.h"
 #include <cmath>
 #include <cstdio>
@@ -11,7 +11,7 @@ int main(int argc, char** argv) {
     const int games = argc > 1 ? std::atoi(argv[1]) : 6;
     nlohmann::json setup = {{"pvp", true}, {"playerPigeons", 3}, {"enemyPigeons", 3}};
     if (argc > 3) setup.update(nlohmann::json::parse(argv[3]));
-    if (argc > 4) coo_d_etat::thinking = std::atof(argv[4]);
+    if (argc > 4) { coo_d_etat::thinking = std::fabs(std::atof(argv[4])); coo_d_etat::restless = std::atof(argv[4]) < 0; }
     struct Case { const char* name; sim::Conditions c; };
     std::vector<Case> cases(6);
     cases[0] = {"good: 0.1-0.3 s", {}};           cases[0].c.latencyMs = 100; cases[0].c.jitterMs = 200;
@@ -26,7 +26,7 @@ int main(int argc, char** argv) {
 #ifdef COO_TUNE
         k.c.sendMs = 0;   // sends have their own thread
 #endif
-        std::vector<double> idle, longest, shot, hand, connect, join, rival;
+        std::vector<double> idle, longest, shot, hand, connect, join, rival, first, still, excess, afterShot;
         double turns = 0, looks = 0, before = 0, between = 0, after = 0, messages = 0, bytes = 0, length = 0; int64_t worst = 0; int over = 0; std::string trouble; double largest = 0;
         for (int i = 0; i < games; i++) {
             auto r = sim::playMatch(k.c, 100 + (uint64_t)i, setup, 0
@@ -37,7 +37,7 @@ int main(int argc, char** argv) {
             auto add = [](std::vector<double>& to, const std::vector<double>& v) { to.insert(to.end(), v.begin(), v.end()); };
             // idle: both seats of each turn; the one who plays has none, so the sum is the watcher's.
             for (size_t t = 0; t + 1 < r.idle.size(); t += 2) { idle.push_back(r.idle[t] + r.idle[t + 1]); longest.push_back(std::max(r.longest[t], r.longest[t + 1])); }
-            add(shot, r.shotDelay); add(rival, r.rival); add(hand, r.handover);
+            add(shot, r.shotDelay); add(rival, r.rival); add(first, r.first); add(still, r.still); add(excess, r.excess); add(afterShot, r.excessAfter); add(hand, r.handover);
             connect.push_back((double)r.connectMs); join.push_back((double)r.joinMs);
             before += r.before; between += r.between; after += r.after;
             turns += r.turns; looks += (double)r.looks; messages += (double)(r.messages[0] + r.messages[1]); bytes += (double)(r.bytes[0] + r.bytes[1]);
@@ -50,6 +50,9 @@ int main(int argc, char** argv) {
                mean(idle) / 1000, pct(idle, .9) / 1000, mean(longest) / 1000, before / turns / 1000, between / turns / 1000, after / turns / 1000, mean(shot) / 1000, pct(shot, .9) / 1000, mean(hand) / 1000, pct(hand, .9) / 1000,
                length / turns * 20 / 60000, messages / turns, messages / games, bytes / games, (long long)worst, mean(connect) / 1000, mean(join) / 1000, looks / turns, trouble.substr(0, 200).c_str());
         printf("%-26s rival's turn: median %.1f s, p90 %.1f; longest standstill: median %.1f s, p90 %.1f\n", "", pct(rival, .5) / 1000, pct(rival, .9) / 1000, pct(longest, .5) / 1000, pct(longest, .9) / 1000);
+        auto often = [](const std::vector<double>& v) { double n = 0; for (double x : v) n += x > 500; return v.empty() ? NAN : 100 * n / (double)v.size(); };
+        printf("%-26s FLOW first key to first movement %.1f s, p90 %.1f | longest standstill after it %.1f, p90 %.1f | beyond the rival's own pause: to the shot %.1f, p90 %.1f, over 0.5 s in %.0f%% of turns; after it %.1f, p90 %.1f, %.0f%%\n", "",
+               pct(first, .5) / 1000, pct(first, .9) / 1000, pct(still, .5) / 1000, pct(still, .9) / 1000, pct(excess, .5) / 1000, pct(excess, .9) / 1000, often(excess), pct(afterShot, .5) / 1000, pct(afterShot, .9) / 1000, often(afterShot));
         fflush(stdout);
     }
 }

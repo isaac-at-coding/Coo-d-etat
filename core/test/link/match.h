@@ -9,6 +9,17 @@
 
 namespace sim {
 
+// One turn as one side saw it: when its picture changed. Water, clock and wind don't count as change.
+struct Film { int64_t from = 0; std::vector<std::pair<int64_t, int64_t>> moves; int64_t shot = -1; };   // (tick, when)
+inline uint64_t glance(const coo_d_etat::CooDEtatGame& g) {
+    uint64_t h = 1469598103934665603ull;
+    auto mix = [&](int64_t v) { h = (h ^ (uint64_t)v) * 1099511628211ull; };
+    for (auto& p : g.pigeons()) for (int64_t v : {(int64_t)p.x, (int64_t)p.y, (int64_t)p.aimDeg, (int64_t)p.hp, (int64_t)p.alive, (int64_t)p.facing}) mix(v);
+    for (auto& p : g.projectiles()) { mix(p.x); mix(p.y); }
+    for (int64_t v : {(int64_t)g.activeWeapon(), (int64_t)g.charge(), (int64_t)g.craters().size(), (int64_t)g.activePigeonIdx(), (int64_t)g.blasts().size(), (int64_t)g.airdrops().size()}) mix(v);
+    return h;
+}
+
 struct Seat {
     std::unique_ptr<coo_d_etat::Duel> duel;
     std::unique_ptr<coo_d_etat::Pilot> pilot;
@@ -19,6 +30,8 @@ struct Seat {
     int lastTurn = 0;
     coo_d_etat::Phase lastPhase = coo_d_etat::Phase::Turn;
     nlohmann::json last;
+    uint64_t look = 0;
+    std::map<int, Film> films;            // by turn
 };
 struct Turn { int team = 0; int64_t from = 0, shot = -1, end = -1; };
 
@@ -29,6 +42,9 @@ struct Report {
     int64_t ticks = 0, lengthMs = 0, connectMs = 0, joinMs = 0;   // from the join until the host plays; until the joiner is in
     double before = 0, between = 0, after = 0;   // idle by what was seen last: nothing of this turn, some of it, the shot
     std::vector<double> idle, longest, shotDelay, handover, rival;   // ms, one entry per turn (idle: per rival turn)
+    // The watcher's film of the rival's turn: from the rival's first key to the first movement on this screen, and
+    // the longest standstill after that: as it was, and beyond the rival's own pause at the same place.
+    std::vector<double> first, still, excess, excessAfter;
     int64_t looks = 0, messages[2] = {0, 0}, bytes[2] = {0, 0}, largest = 0, worst10min = 0;
     uint32_t hash[2] = {0, 0};
     int winner[2] = {-2, -2};
@@ -103,6 +119,13 @@ inline Report playMatch(const Conditions& c, uint64_t seed, const nlohmann::json
                     s.lastPhase = g.phase();
                     s.lastTick = t;
                 }
+                const uint64_t look = glance(g);
+                if (auto [film, fresh] = s.films.try_emplace(g.turnsPlayed()); fresh) film->second.from = now;
+                else {
+                    if (look != s.look) film->second.moves.push_back({t, now});
+                    if (film->second.shot < 0 && g.phase() != Phase::Turn) film->second.shot = t;
+                }
+                s.look = look;
                 while ((int)turns.size() < g.turnsPlayed()) turns.push_back({});
                 auto& cur = turns[(size_t)g.turnsPlayed() - 1];
                 if (g.activeTeam() == s.side && s.last["waiting"] == "") {
@@ -152,6 +175,25 @@ inline Report playMatch(const Conditions& c, uint64_t seed, const nlohmann::json
         const auto &actor = seat[t.team].shown, &watcher = seat[1 - t.team].shown;
         if (t.shot >= 0 && actor.count(t.shot) && watcher.count(t.shot)) rep.shotDelay.push_back((double)(watcher.at(t.shot) - actor.at(t.shot)));
         if (actor.count(t.end) && watcher.count(t.end)) rep.handover.push_back((double)(watcher.at(t.end) - actor.at(t.end)));
+    }
+    for (size_t i = 0; i < turns.size(); i++) {
+        const int team = turns[i].team, n = (int)i + 1;
+        auto &a = seat[team].films, &w = seat[1 - team].films;
+        if (turns[i].end < 0 || !a.count(n) || !w.count(n) || !a.count(n + 1) || !w.count(n + 1) || a[n].moves.empty() || w[n].moves.empty()) continue;
+        auto own = a[n].moves, seen = w[n].moves;
+        own.push_back({INT64_MAX, a[n + 1].from}); seen.push_back({INT64_MAX, w[n + 1].from});
+        rep.first.push_back((double)(seen[0].second - own[0].second));
+        double still = 0, excess = 0, after = 0;
+        for (size_t k = 1, from = 0; k < seen.size(); k++) {
+            const double gap = (double)(seen[k].second - seen[k - 1].second);
+            while (from + 1 < own.size() && own[from + 1].first <= seen[k - 1].first) from++;
+            double pause = 0;
+            for (size_t j = from; j + 1 < own.size() && own[j].first < seen[k].first; j++) pause = std::max(pause, (double)(own[j + 1].second - own[j].second));
+            still = std::max(still, gap);
+            double& beyond = a[n].shot >= 0 && seen[k - 1].first >= a[n].shot ? after : excess;
+            beyond = std::max(beyond, gap - pause);
+        }
+        rep.still.push_back(still); rep.excess.push_back(excess); rep.excessAfter.push_back(after);
     }
     return rep;
 }
