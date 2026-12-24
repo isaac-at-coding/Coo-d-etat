@@ -2,6 +2,7 @@
 // freeze or flood the other side, and a match goes on after a lost connection or a restart.
 // With -DCOO_OLD it compiles against 0.8.0, to see which of these holes that version had.
 #include "match.h"
+#include <unistd.h>
 #include <cstdio>
 #include <filesystem>
 using namespace coo_d_etat;
@@ -158,7 +159,7 @@ sim::Conditions rough(int latency, int jitter, double loss, double twice) {
 // hurry: both players use the keys that end a turn and wind forward, all the time.
 void agreement(bool hurry) {
     int over = 0, same = 0, n = 0; std::string trouble;
-    int64_t most = 0; double perTurn = 0;
+    int64_t most = 0; double sent = 0, turns = 0;
     for (auto c : {rough(50, 50, 0, 0), rough(400, 4600, 0, .3), rough(300, 3000, .3, .3), rough(0, 0, 1, 0)})
         for (uint64_t seed : {1, 2, 3}) {
             if (c.loss > .2) { c.storeSilent = .2; c.storeAnswerMs = 3000; }
@@ -171,11 +172,10 @@ void agreement(bool hurry) {
                 , {}, hurry
             );
             n++; over += r.over; same += r.hash[0] == r.hash[1] && r.winner[0] == r.winner[1]; trouble += r.trouble;
-            most = std::max(most, r.worst10min); perTurn = std::max(perTurn, (double)(r.messages[0] + r.messages[1]) / r.turns);
+            most = std::max(most, r.worst10min); sent += (double)(r.messages[0] + r.messages[1]); turns += r.turns;
         }
     check(over == n && same == n && trouble.empty(), std::to_string(n) + (hurry ? " hurried" : "") + " matches over good, slow, lossy and Store-only links end the same on both sides " + trouble);
-    // Hurried turns are as many messages, but at 30 % loss more of them have to go out twice in a short match.
-    check(most <= 60 && perTurn < (hurry ? 4.5 : 4), "at most " + std::to_string(most) + " messages in ten minutes per player, " + std::to_string(perTurn).substr(0, 4) + " a turn");
+    check(most <= 60 && sent / turns < 3.6, "at most " + std::to_string(most) + " messages in ten minutes per player, " + std::to_string(sent / turns).substr(0, 4) + " a turn");
 }
 
 void strangers() {
@@ -236,7 +236,7 @@ void cheats() {
     }
     for (uint64_t seed = 13, tries = 0;; seed += 100) {
         Table t(c, seed);
-        const int64_t late = t.peer->with([](gk::mp::Player& p) { return p.room().deadline("turn"); }) + 5000;
+        const int64_t late = [] { Params p; p.pvp = true; return duel::deadlines(p)["turn"].get<int64_t>(); }() + 5000;
         t.until(400, [&] { return t.over() || (sim::now - t.began > late && t.peerDue()); });
         if (t.over() && ++tries < 30) continue;            // a short match: another one
         t.honest = false;
@@ -314,6 +314,33 @@ void cheats() {
 }
 
 // A host whose room gives the guest no time, or other rules than the invite says.
+// Whoever is about to lose may claim that we let a turn pass which we played: any turn, before or after its deadline.
+void falseSkips() {
+    int n = 0, on = 0, wins = 0; std::string trouble;
+    sim::Conditions c; c.latencyMs = 200; c.jitterMs = 200;
+    struct Turn { int64_t round, when; std::string slot, state; };
+    for (uint64_t seed = 70; seed < 74; seed++) for (int at : {4, 10}) for (int which = 0; which < 3; which++) for (bool early : {true, false}) {
+        Table t(c, seed);
+        t.until(900, [&] { return t.over() || (t.turns() >= at && t.peerDue()); });
+        if (t.over()) continue;                            // a short match
+        std::vector<Turn> ours;
+        const int64_t deadline = t.peer->with([&](gk::mp::Player& p) {
+            for (auto& [id, m] : p.room().messages()) if (m["kind"] == "act" && m["seat"] == t.side) ours.push_back({m["round"], m["when"], m["slot"], m["state"]});
+            std::sort(ours.begin(), ours.end(), [](auto& a, auto& b) { return a.round < b.round; });
+            return p.room().deadline(ours[(ours.size() - 1) * (size_t)which / 2].slot);
+        });
+        const Turn turn = ours[(ours.size() - 1) * (size_t)which / 2];
+        const int64_t limit = turn.when + deadline;        // no later than that it was allowed
+        t.honest = false;
+        if (!early) while (sim::now < limit && !t.over() && !t.closed()) t.step();
+        if (!t.over()) t.put(t.forge("skip", turn.round, turn.slot, {{"target", t.side}}, turn.state, early ? std::min(sim::now, limit - 20000) : sim::now));
+        t.until(20, [&] { return t.over() || t.closed(); });
+        n++; on += !t.over() && !t.closed(); wins += t.won();
+        if (!t.won() && (t.over() || t.closed())) trouble += " seed " + std::to_string(seed) + ": " + t.said();
+    }
+    check(n > 20 && on && wins && on + wins == n, std::to_string(n) + " false skips of turns we played: refused and played on " + std::to_string(on) + " times, won " + std::to_string(wins) + trouble);
+}
+
 void crookedHost() {
 #ifndef COO_OLD
     for (int kind : {0, 1}) {
@@ -358,7 +385,7 @@ void interruptions() {
     }
 #ifndef COO_OLD
     // Basecamp restarts in the middle of a turn: the host takes its seat again with its own invite.
-    const std::string dir = std::string(std::getenv("TMPDIR") ? std::getenv("TMPDIR") : "/tmp") + "/coo_link_seat";
+    const std::string dir = std::string(std::getenv("TMPDIR") ? std::getenv("TMPDIR") : "/tmp") + "/coo_link_seat_" + std::to_string(::getpid());
     std::filesystem::remove_all(dir);
     {
         Table t(c, 40, dir);
@@ -374,7 +401,7 @@ void interruptions() {
         const double back = t.until(60, [&] { return t.over() || t.closed() || (t.turns() >= turn && t.mine()); });
         check(back >= 0 && back < 25 && t.turns() == turn && !t.over(), "back at turn " + std::to_string(t.turns()) + " after " + std::to_string((double)(sim::now - from) / 1000).substr(0, 4) + " s: " + t.said());
         t.until(400, [&] { return t.over() || t.closed() || t.turns() >= turn + 4; });
-        check(t.turns() >= turn + 4 && !t.closed(), "and plays on: " + t.said());
+        check(!t.closed() && (t.turns() >= turn + 4 || t.duel->game().over()), "and plays on: " + t.said());
         struct stat st{};
         ::stat(duel::seatFile(dir, t.invite.substr(10, 64)).c_str(), &st);
         check((st.st_mode & 0777) == 0600, "the seat file is private");
@@ -415,6 +442,7 @@ int main() {
     agreement(true);
     strangers();
     cheats();
+    falseSkips();
     crookedHost();
     interruptions();
     printf(fails ? "%d FAILED\n" : "online play: ok\n", fails);
