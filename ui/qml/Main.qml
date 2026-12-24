@@ -646,6 +646,7 @@ CooShell {
                 GradientStop {position:.8;color:root.st.weather===1?"#00192840":"#00ffad42"}
             }
         }
+        Faraway { anchors.fill:parent; visible:root.screen==="play" && !root.st.weather; game:root }
         // Camera-transformed world container (supports zoom out to see extra water/abyss and zoom in on action)
         Item {
             id: worldLayer
