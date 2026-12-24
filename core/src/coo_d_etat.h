@@ -218,6 +218,7 @@ public:
     Phase phase() const { return phase_; }
     uint8_t activeTeam() const { return activeTeam_; }
     int activePigeonIdx() const { return activePigeon_; }
+    int nextPigeonIdx(int team) const;     // who of a flock comes next, as things stand; -1 = nobody
     int wind() const { return wind_; }
     int turnTicks() const { return turnTicks_; }
     int charge() const { return charge_; }

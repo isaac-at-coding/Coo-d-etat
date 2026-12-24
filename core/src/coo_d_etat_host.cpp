@@ -44,7 +44,12 @@ static json levelData(const CooDEtatGame& g){
 // The old match goes on a thread of its own: gk::mp waits for its Store query, which can take a minute.
 void MatchHost::setDuel(std::shared_ptr<Duel> next) {
     if(auto old=std::atomic_exchange(&duel_,std::move(next)))
-        std::thread([old=std::move(old)]() mutable { old.reset(); }).detach();
+        std::thread([old=std::move(old),busy=duel::Busy()]() mutable { old.reset(); }).detach();
+}
+
+MatchHost::~MatchHost() {
+    setDuel({});
+    duel::Busy::wait(2000);
 }
 
 std::string MatchHost::snapshot() {
@@ -238,6 +243,12 @@ std::unique_ptr<MatchHost> makeHost(
             {"shotsLeft", g.shotsLeft()}, {"turns", g.turnsPlayed()},
             {"p0Alive", p0Alive}, {"p1Alive", p1Alive}, {"p0Hp", p0Hp}, {"p1Hp", p1Hp}
         };
+        if (g.params().pvp) {   // for planning ahead while the other flock plays
+            auto left = [&](Weapon w) { return g.weaponAmmo(1 - t, w); };
+            out["next"] = {{"bird", g.nextPigeonIdx(1 - t)},
+                           {"ammo", {{"clusterAmmo", left(Weapon::Cluster)}, {"mineAmmo", left(Weapon::Mine)}, {"airdropAmmo", left(Weapon::Airdrop)},
+                                     {"kamikazeAmmo", left(Weapon::Kamikaze)}, {"fowlitzerAmmo", left(Weapon::Fowlitzer)}}}};
+        }
     };
 
     auto host = std::make_unique<MatchHost>(c, std::move(mpNet), std::move(mpOutcome));

@@ -229,10 +229,11 @@ void cheats() {
         const double took = t.until(400, [&] { return t.over() || t.closed(); });
         check(took >= 0 && took < 5 && t.won(), "two versions of one turn, the second after we saw the first: " + t.said() + " after " + std::to_string((int)took) + " s");
     }
-    for (uint64_t seed = 13; seed < 300; seed += 100) {
+    for (uint64_t seed = 13, tries = 0;; seed += 100) {
         Table t(c, seed);
-        t.until(400, [&] { return t.over() || (sim::now - t.began > 260000 && t.peerDue()); });
-        if (t.over()) continue;            // a short match: another one
+        const int64_t late = t.peer->with([](gk::mp::Player& p) { return p.room().deadline("turn"); }) + 5000;
+        t.until(400, [&] { return t.over() || (sim::now - t.began > late && t.peerDue()); });
+        if (t.over() && ++tries < 30) continue;            // a short match: another one
         t.honest = false;
         // Our first turn, long played, "timed out": what a player signs who is about to lose.
         gk::mp::Room again(duel::mpSpec(), t.invite.substr(10, 64));
@@ -279,11 +280,11 @@ void cheats() {
         const int turn = t.turns();
         while (sim::now - from < 24 * 3600 * 1000LL && !t.over() && !t.closed() && t.turns() == turn) {
             const int64_t left = t.peer->with([&](gk::mp::Player& p) { return p.room().dueSince(t.peerSide) + p.room().deadline(slotOf(p.room())) - sim::now; });
-            if (t.peerDue() && left < 3000) { refused = t.act({0}); if (!refused.empty()) refused = t.act(std::vector<int>(60, 0)); if (refused.empty()) parts++; else break; }
+            if (t.peerDue() && left < 3000) { refused = t.act({0}); if (!refused.empty()) refused = t.act(std::vector<int>(120, 0)); if (refused.empty()) parts++; else break; }
             t.step();
         }
         const double minutes = (double)(sim::now - from) / 60000;
-        check(minutes < 20, "a turn stalled part by part lasts " + std::to_string((int)minutes) + " min at most (" + std::to_string(parts) + " parts) " + refused);
+        check(minutes < 12, "a turn stalled part by part lasts " + std::to_string((int)minutes) + " min at most (" + std::to_string(parts) + " parts) " + refused);
     }
     {
         // 6000 different messages, all signed by the peer: rounds to come, other states, leaves long ago.
@@ -385,10 +386,10 @@ void parts() {
     Params p; p.pvp = true;
     duel::Rules r(std::string(64, 'b'), p);
     auto body = [](int n, int key = 0) { return duel::encode(std::vector<int>((size_t)n, key)); };
-    check(r.check({0, "turn"}, body(59)) == "too short a part" && r.check({0, "turn"}, body(60)).empty(), "a part that only passes time has a least length");
-    check(!r.check({0, "more"}, body(60)).empty(), "the first part of a turn is in its own slot");
+    check(r.check({0, "turn"}, body(duel::kMinPartTicks - 1)) == "too short a part" && r.check({0, "turn"}, body(duel::kMinPartTicks)).empty(), "a part that only passes time has a least length");
+    check(!r.check({0, "more"}, body(duel::kMinPartTicks)).empty(), "the first part of a turn is in its own slot");
     int n = 0;
-    while (n < 100 && r.due()[0].seat == 0 && r.check(r.due()[0], body(60)).empty()) { r.resolve(r.due(), {body(60)}, {false}); n++; }
+    while (n < 100 && r.due()[0].seat == 0 && r.check(r.due()[0], body(duel::kMinPartTicks)).empty()) { r.resolve(r.due(), {body(duel::kMinPartTicks)}, {false}); n++; }
     check(n < duel::kMaxParts, "a turn has at most " + std::to_string(duel::kMaxParts) + " parts (" + std::to_string(n) + " open ones taken)");
     // The certain part of a shot ends exactly where input counts again.
     CooDEtatGame g(std::string(64, 'c'), p);

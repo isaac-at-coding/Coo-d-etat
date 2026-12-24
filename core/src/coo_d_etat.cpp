@@ -400,6 +400,15 @@ void CooDEtatGame::spawnInitialMines() {
     }
 }
 
+int CooDEtatGame::nextPigeonIdx(int team) const {
+    const int n = static_cast<int>(pigeons_.size());
+    for (int step = 1; step <= n; ++step) {
+        const int idx = (teamCursor_[team] + step) % n;
+        if (pigeons_[idx].alive && pigeons_[idx].team == team) return idx;
+    }
+    return -1;
+}
+
 void CooDEtatGame::startTurn(uint8_t team) {
     hookX_=-1; pecking_=false;
     activeTeam_ = team;
@@ -421,17 +430,10 @@ void CooDEtatGame::startTurn(uint8_t team) {
         wind_ = params_.wind ? std::clamp(wind_ + delta, -10, 10) : 0;
     }
 
-    int n = static_cast<int>(pigeons_.size());
-    int start = teamCursor_[team];
-    activePigeon_ = -1;
-    for (int step = 1; step <= n; ++step) {
-        int idx = (start + step) % n;
-        if (pigeons_[idx].alive && pigeons_[idx].team == team) {
-            activePigeon_ = idx;
-            teamCursor_[team] = idx;
-            pigeons_[idx].flapsLeft = 2;
-            break;
-        }
+    activePigeon_ = nextPigeonIdx(team);
+    if (activePigeon_ >= 0) {
+        teamCursor_[team] = activePigeon_;
+        pigeons_[activePigeon_].flapsLeft = 2;
     }
     if(params_.crates && turnsPlayed_>=nextSupplyTurn_ && activePigeon_>=0){
         // Replace abandoned supplies instead of blocking every future drop.

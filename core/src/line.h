@@ -10,14 +10,17 @@
 #include "mp.h"
 #include <sodium.h>
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <set>
 #include <string>
 #include <thread>
+#include <utility>
 
 namespace coo_d_etat::duel {
 
@@ -25,6 +28,20 @@ constexpr size_t kSecretBytes = 16;
 constexpr size_t kSealBytes = crypto_secretbox_NONCEBYTES + crypto_secretbox_MACBYTES;
 constexpr size_t kMaxKept = 1200;      // different messages taken into one room; a long match needs a few hundred
 constexpr size_t kMaxUnsent = 64;
+
+// Threads of matches that are over but still saying goodbye. The host waits a moment for them before it goes.
+class Busy {
+    struct Count { std::mutex m; std::condition_variable cv; int n = 0; };
+    static Count& all() { static auto* c = new Count; return *c; }   // outlives every thread
+public:
+    Busy() { std::lock_guard<std::mutex> l(all().m); all().n++; }
+    Busy(const Busy&) : Busy() {}
+    ~Busy() { std::lock_guard<std::mutex> l(all().m); all().n--; all().cv.notify_all(); }
+    static bool wait(int64_t ms) {
+        std::unique_lock<std::mutex> l(all().m);
+        return all().cv.wait_for(l, std::chrono::milliseconds(ms), [] { return all().n == 0; });
+    }
+};
 
 struct Wire {
     std::mutex m;
@@ -159,8 +176,9 @@ public:
         w->threads = threads;
         w->outcome = std::move(outcome);
         if (!threads) return;
-        std::thread(sendAll, w).detach();   // they end soon after this object does, and hold what they use
-        std::thread(lookAll, w).detach();
+        // They end soon after this object does, and hold what they use.
+        std::thread([w = w, busy = Busy()]() mutable { sendAll(std::move(w)); }).detach();
+        std::thread([w = w, busy = Busy()]() mutable { lookAll(std::move(w)); }).detach();
     }
     ~Line() override {
         std::lock_guard<std::mutex> l(w->m);

@@ -34,7 +34,7 @@ constexpr int kProtocol = 2;           // of online matches, apart from the rule
 constexpr size_t kMaxKeys = 4096;      // inputs in one part
 constexpr size_t kPartBytes = 3000;    // send a part before its body nears gk::mp's 4 KiB
 constexpr int kMaxParts = 12;          // parts of one turn, and
-constexpr int kMinPartTicks = 60;      // the shortest that neither fires nor ends it: no stalling part by part
+constexpr int kMinPartTicks = 120;     // the shortest that neither fires nor ends it: no stalling part by part
 constexpr int kInviteBytes = 5;        // settings, then the 32-byte room id and the secret that seals the match
 constexpr size_t kInviteHex = 2 * (kInviteBytes + 32 + kSecretBytes);
 
@@ -254,8 +254,8 @@ inline std::string lastFile(const std::string& dir) { return dir + "/mp/last"; }
 inline std::string unfinished(const std::string& dir) {
     if (dir.empty()) return "";
     std::error_code ec;
-    const auto age = std::filesystem::file_time_type::clock::now() - std::filesystem::last_write_time(lastFile(dir), ec);
-    if (ec || age > std::chrono::minutes(30)) return "";
+    const auto written = std::filesystem::last_write_time(lastFile(dir), ec);
+    if (ec || std::filesystem::file_time_type::clock::now() - written > std::chrono::minutes(30)) return "";
     std::ifstream in(lastFile(dir));
     std::string code;
     in >> code;
@@ -268,9 +268,10 @@ inline void forgetOld(const std::string& dir) {
     std::error_code ec;
     for (const auto& f : std::filesystem::directory_iterator(dir + "/mp", ec)) {
         const auto ext = f.path().extension();
+        if (ext != ".log" && ext != ".seat") continue;
         std::error_code e;
-        if ((ext == ".log" || ext == ".seat") && std::filesystem::file_time_type::clock::now() - f.last_write_time(e) > std::chrono::hours(24 * 14) && !e)
-            std::filesystem::remove(f.path(), e);
+        const auto written = f.last_write_time(e);
+        if (!e && std::filesystem::file_time_type::clock::now() - written > std::chrono::hours(24 * 14)) std::filesystem::remove(f.path(), e);
     }
 }
 

@@ -22,6 +22,7 @@ public:
         practiceConfig_.dataDir={};
         practiceConfig_.scoreTransport={};
     }
+    ~MatchHost();
     std::string snapshot();   // gk::Host's, and "rejoin": the invite of an online match that was cut off
     std::string newGame(const std::string& options);
     std::string call(const std::string& method,const std::vector<std::string>& args);

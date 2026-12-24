@@ -234,6 +234,8 @@ Item {
         setup.training=practice
         setup.visible=true
         forceActiveFocus()
+        // An online match that was cut off can go on.
+        call("snapshot",[],function(raw){ if(setup.visible) setup.offer(shell.parse(raw)?.rejoin||"") })
     }
     property var lastSetup:null
     property string lastDuel:""
@@ -321,7 +323,7 @@ Item {
             // Waiting for the next input batch does not change the scene.
             const prev=shell.fr
             if(!opening && shell.networkDuel && !f.over && !f.closed &&
-               f.tick===prev?.tick && f.waiting===prev.waiting && f.closed===prev.closed) return
+               f.tick===prev?.tick && f.waiting===prev.waiting && f.status===prev.status && f.closed===prev.closed) return
             shell.fr = f
             if(opening){
                 frameDeadline.stop()

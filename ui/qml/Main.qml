@@ -48,6 +48,7 @@ CooShell {
         })
     }
     function choose(i) {
+        if (rivalTurn) { online.plan(i); return }
         if (!myTurn || paused || st.charging || kFire || i<0 || i>=weapons.length) return
         const key=weapons[i].ammoKey
         if (st.secondShot || (i===4 && st.planted) || (key && !st[key])) return
@@ -70,6 +71,8 @@ CooShell {
         }
         const cycling=root.targetSlot>=0 && root.myTurn && root.targetSlot!==root.selected
         if(cycling) return {slot:root.targetSlot}
+        const planned=online.input()
+        if(planned) return planned
         root.pulse=!root.pulse && root.kNextWep
         if (root.pulse) root.kNextWep=false
         return {
@@ -346,6 +349,7 @@ CooShell {
             return true
         }
         if(down && k===Qt.Key_Escape){ clearKeys(); guide=false; paused=true; return true }
+        if(online.key(k,down)) return true
         if((targeting || targetSlot===5) && down && k===Qt.Key_R){ reverseDrop=!reverseDrop; return true }
         if(down && k>=Qt.Key_1 && k<=Qt.Key_9) { choose(k-Qt.Key_1); return true }
         if(down && (k===Qt.Key_H || k===Qt.Key_Question)) {guide=true; paused=true; return true}
@@ -929,5 +933,6 @@ CooShell {
         }
 
         FlightHud { visible:root.screen==="play"; anchors.fill: parent; game: root; world: worldLayer }
+        OnlineHud { id: online; anchors.fill: parent; game: root; world: worldLayer }
     }
 }

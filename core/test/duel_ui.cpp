@@ -111,7 +111,7 @@ int main(int argc,char** argv){
     QTimer::singleShot(800,[&]{
         qInfo()<<evaluate(left,"JSON.stringify([screen,configuring,message,width,height,info?.duel])");
         auto invite=evaluate(left,"info?.invite").toString();
-        if(invite.size()!=74)return app.exit(3);
+        if(invite.size()!=106)return app.exit(3);
         click(right,747,162);
         auto input=right.activeFocusItem();
         if(!input || !input->setProperty("text",invite))return app.exit(4);
