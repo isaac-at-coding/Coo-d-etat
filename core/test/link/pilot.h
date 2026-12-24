@@ -10,6 +10,8 @@ namespace coo_d_etat {
 inline double thinking = 1;
 // Somebody who is on the move for some five seconds before every shot: to and fro, with short stops, aiming in between.
 inline bool restless = false;
+// Somebody who taps the aim for most of the turn: a press and a break of so many ticks each. 0: nobody does.
+inline int tapping = 0;
 
 class Pilot {
     uint64_t seed;
@@ -49,6 +51,7 @@ public:
         if (g.phase() != Phase::Turn) return 0;
         if (g.turnTicks() < 150 && thinking > 1 && !sleepy) look = walk = settle = 0;
         if (look-- > 0 || sleepy) return 0;
+        if (tapping && g.turnTicks() > 150) return g.turnTicks() / tapping % 2 ? (g.turnTicks() / 240 % 2 ? kInAimUp : kInAimDown) : 0;
         if (busy-- > 0) return busy % 45 < 5 ? 0 : busy % 45 < 14 ? (busy / 45 % 2 ? kInAimUp : kInAimDown) : busy / 45 % 2 ? kInRight : kInLeft;
         if (walk-- > 0 && !restless) return dir > 0 ? kInRight : kInLeft;
         if ((int)g.activeWeapon() != slot && step == 0) { step = 1; return kDropBase + 2 * kW + slot; }
