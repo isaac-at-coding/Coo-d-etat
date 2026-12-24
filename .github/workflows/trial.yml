@@ -1,0 +1,24 @@
+name: Publish Mac 0.8.0
+on:
+  push:
+    branches: [trial]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify both packages and publish the Mac beta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          cd dist
+          sha256sum -c <<'SUMS'
+          4d4354cc968357e1b53111af4e7b430cfa8348a62903f1a205489f0a984ed75c  coo_d_etat.lgx
+          3e83a7939ba06ed5cf2e4697ec959c1a589930c2feae4146a3554480dc846259  coo_d_etat_core.lgx
+          SUMS
+          gh release create v0.8.0-trial coo_d_etat_core.lgx coo_d_etat.lgx --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'Coo d’État 0.8.0 multiplayer trial · Apple Silicon' --notes-file ../trial.md

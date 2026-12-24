@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "name": "coo-d-etat",
-  "displayName": "Coo d’État",
+  "name": "coo-d-etat-trial",
+  "displayName": "Coo d’État Multiplayer Trial",
   "description": "Turn-based pigeon artillery for Logos Basecamp.",
   "homepage": "https://github.com/isaac-at-coding/Coo-d-etat",
-  "indexUrl": "https://raw.githubusercontent.com/isaac-at-coding/Coo-d-etat/main/catalog/index.json",
+  "indexUrl": "https://raw.githubusercontent.com/isaac-at-coding/Coo-d-etat/trial/catalog/index.json",
   "trustedSigners": []
 }

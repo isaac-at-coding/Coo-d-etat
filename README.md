@@ -2,7 +2,7 @@
 
 A turn-based artillery game for Logos Basecamp. Lead a flock of pigeons across destructible islands, canyons and rooftops. Play against the computer, share a keyboard or invite a friend over Logos Delivery.
 
-## Local GameKit multiplayer trial (0.8.0)
+## GameKit multiplayer trial (0.8.0)
 
 Adapted from vpavlin's PR #1. Install both trial packages on both Macs. Create a new invite. Online turns default to 20 seconds. The opponent normally receives a complete turn, then watches movement and aiming at 1.5× and action at normal speed. Long input streams may be split. Leaving awards the match to the opponent. A missed turn can be recovered within the deadline (three minutes plus twice the configured turn length).
 
@@ -14,7 +14,7 @@ The trial uses gk::mp over Delivery. The separate real-time simulation in core/t
 2. Add this link as a new repository:
 
    ```
-   https://raw.githubusercontent.com/isaac-at-coding/Coo-d-etat/main/logos-repo.json
+   https://raw.githubusercontent.com/isaac-at-coding/Coo-d-etat/trial/logos-repo.json
    ```
 
 3. Go back to the package list, choose **Reload**, and install **Coo d’État**. It needs **Coo d’État Core** and **Delivery Module** (0.4.0 or newer, from the Logos Official list). Install those too if Basecamp does not add them for you. The first install can be about 450 MB, nearly all of it Logos modules.
@@ -24,7 +24,7 @@ For updates, reload the package list and update both Core and the game. Restart 
 
 ### Playing with a friend
 
-For the published 0.7.10 beta, both players should install both **0.7.10** packages and create a fresh invite. The sudden death rules have changed since the previous public beta. On islands, the sea now rises between turns only, after movement and impacts have finished.
+For the trial, both players should install both **0.8.0** packages and create a fresh invite. The sudden death rules have changed since the previous public beta. On islands, the sea now rises between turns only, after movement and impacts have finished.
 
 Private matches use Logos Delivery and do not award RLN membership. If the connection drops, leave the match open while the game tries to reconnect. Recovery has been tested with simulated network interruptions. Live connections can still drop.
 
