@@ -28,6 +28,9 @@ Item {
     onStalledChanged: if(stalled>over) over=stalled
     readonly property bool lying:!!bird.knocked && over<30
     readonly property int age: tick-landedAt+over
+    // The same for a walk: when the match stops in the middle of a step, the bird puts its foot down and stands.
+    readonly property real gait:bird.anim===1 ? Math.max(0,1-stalled/5) : 0
+    readonly property bool standing:bird.anim===0 || bird.anim===1 && !gait
     readonly property bool impact: !!bird.grounded && age>=0 && age<22 && bird.anim===0
     readonly property int quarter: Math.round((bird.landingAngle||0)/90)
     readonly property bool head: Math.abs(quarter)%4===2
@@ -36,14 +39,14 @@ Item {
     readonly property real release: Math.min(1,Math.max(0,(age-(head?10:6))/(head?9:10)))
     readonly property real pop: impact ? Math.sin(release*Math.PI) : 0
     readonly property real squash: impact ? (head?.12:side?.35:.27)*Math.max(0,1-age/(side?10:6)) : 0
-    readonly property bool idle: waiting && bird.anim===0 && bird.grounded && !impact && !lying
+    readonly property bool idle: waiting && standing && bird.grounded && !impact && !lying
     // Independent local rhythms avoid a wave of synchronised gestures.
     readonly property int seed: Math.floor(Math.random()*100000)
     readonly property int span:149+seed%109
     readonly property int beat:(now+seed)%span
     readonly property int cycle:Math.floor((now+seed)/span)
     readonly property int glanceBeat:(clock+Math.floor(seed/7))%(80+seed%147)
-    readonly property bool resting:(waiting || !charging && !drilling) && bird.anim===0 && bird.grounded && !impact && !lying
+    readonly property bool resting:(waiting || !charging && !drilling) && standing && bird.grounded && !impact && !lying
     // Small scenes, each bird at its own time. They begin only once it has been calm. When the calm ends the scene
     // stops where it is and the pose goes back to normal within four frames, so nothing jumps.
     // 1 peck, 2 preen, 3 ruffle, 4 stretch, 5 look up, 6 look round, 7 hop, 8 wing to the chin, 9 look along the aim,
@@ -107,7 +110,7 @@ Item {
                 anchors.fill:parent
                 dark:pose.bird.team===1; mirrored:pose.bird.facing<0!==(pose.scene===6 && pose.part>.2 && pose.part<.8)
                 clock:pose.tick+pose.seed%19
-                walking:pose.bird.anim===1
+                walking:pose.gait>0; stride:pose.gait
                 flying:pose.bird.anim===2 && !pose.bird.knocked && !pose.drilling
                 blink:pose.dozing || pose.scene===2 && pose.wave>.3 || pose.scene===3 || pose.resting && (pose.clock+pose.seed)%(74+pose.seed%108)<4
                 glance:pose.scene===2 ? -6*pose.hold : pose.resting && pose.glanceBeat<21 ? -5*Math.min(1,pose.glanceBeat/3,(21-pose.glanceBeat)/4) : 0
