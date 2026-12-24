@@ -6,6 +6,8 @@ Rectangle {
     readonly property var f: game.fr || ({})
     readonly property bool win: !!f.won
     readonly property bool draw: f.why==="draw"
+    // Online matches that the rules didn't end.
+    readonly property var ending: ({"rival left":"The other flock flew the coop.","rival out of step":"The other flock's moves didn't add up.","too slow":"Your turn ran out of time."})
     readonly property int seconds: f.seconds || 0
     readonly property int perspective:game.localDuel && f.winner>=0?f.winner:game.side
     readonly property bool eligible: game.claimEligible
@@ -52,7 +54,7 @@ Rectangle {
             }
             Text {
                 anchors.horizontalCenter:parent.horizontalCenter; color:"#fff6de";font.bold:true;font.pixelSize:18
-                text:game.localDuel && win?(f.winner===1?"The Junta takes power.":"The Establishment holds on."):draw?"Nobody’s left to count the votes.":win?"The pecking order is settled.":game.message==="You gave up."?"You flew the coop.":"Your flock has been deposed."
+                text:game.networkDuel && ending[f.why]?ending[f.why]:game.localDuel && win?(f.winner===1?"The Junta takes power.":"The Establishment holds on."):draw?"Nobody’s left to count the votes.":win?"The pecking order is settled.":game.message==="You gave up."?"You flew the coop.":"Your flock has been deposed."
             }
             Rectangle {
                 width:parent.width; height:78; color:"#1e4864";radius:18
