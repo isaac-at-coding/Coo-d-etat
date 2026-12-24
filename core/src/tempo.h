@@ -12,6 +12,8 @@ namespace coo_d_etat {
 class Tempo {
     static constexpr int kSoon=9;            // ticks of warning before a blast or a landing
     static constexpr int kStride=5;          // a walk picks up after this many ticks, so a tap stays a step
+    static constexpr int kReact=24;          // a walk slows down this long before a drop or a mine
+    static constexpr int kDrop=20;           // pixels down that count as one
     static constexpr int kPatience=18;       // a retreat nobody uses runs off after this many
     static constexpr int kClockSafe=8*kTickHz; // the end of the turn clock always runs in real time
     static constexpr int kLanding=18;        // long enough to see a bird land on its head
@@ -28,6 +30,18 @@ class Tempo {
                 const auto &now=g.pigeons()[i], &then=ahead.pigeons()[i];
                 if(now.alive!=then.alive || (then.landedAt!=now.landedAt && then.knocked)) return true;
             }
+        }
+        return false;
+    }
+    // Walks a copy on: does it lose the ground, or set off a mine, before the player could react?
+    static bool edgeAhead(const CooDEtatGame& g,int input){
+        CooDEtatGame ahead=g;
+        const int who=g.activePigeonIdx();
+        const auto& to=ahead.pigeons()[who];
+        const auto from=g.pigeons()[who];
+        for(int n=kReact;n>0 && !ahead.over() && ahead.activePigeonIdx()==who;n--){
+            ahead.step(input,{});
+            if(!to.alive || to.y-from.y>kDrop*kFp || mineTicking(ahead)) return true;
         }
         return false;
     }
@@ -67,8 +81,8 @@ public:
         if(!walk) walkFrom=-1; else if(walkFrom<0) walkFrom=g.tick();
 
         if(!watching && acting(g) && (!idle || g.tick()-idleFrom<kPatience)){
-            const bool stride=walk && g.tick()-walkFrom>=kStride && !mineTicking(g);
-            return stride && (phase==Phase::Retreat || g.turnTicks()>kClockSafe) ? 2 : 1;
+            const bool stride=walk && g.tick()-walkFrom>=kStride && !mineTicking(g) && (phase==Phase::Retreat || g.turnTicks()>kClockSafe);
+            return stride && !edgeAhead(g,input) ? 2 : 1;
         }
         if(fast) return kFast;
         if(phase==Phase::Turn) return 2;
