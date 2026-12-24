@@ -665,11 +665,15 @@ CooShell {
             // Move small scene items without redrawing the battlefield.
             Item {
                 id:aimMark
-                readonly property var bird:root.fr?.pigeons?.[root.st.activePigeon]
-                readonly property real rad:(bird?.aim||0)*Math.PI/180
+                readonly property int slot:root.st.activePigeon ?? -1
+                readonly property var bird:root.fr?.pigeons?.[slot]
+                readonly property Item drawn:flock.count>slot ? flock.itemAt(slot) : null
+                property real aim:bird?.aim||0
+                Behavior on aim { NumberAnimation {duration:36} }
+                readonly property real rad:aim*Math.PI/180
                 visible:!!bird?.alive && root.st.phase===0 && ![4,5,9].includes(root.selected)
-                x:bird?.x||0
-                y:(bird?.y||0)-9
+                x:(drawn?.x||0)+16
+                y:(drawn?.y||0)+root.pigeonSpriteSize*244/256-9
                 Rectangle {
                     visible:root.st.hookX>=0
                     readonly property real dx:(root.st.hookX||0)-aimMark.x
@@ -732,8 +736,9 @@ CooShell {
 
             // Pigeons (256x256 sprites anchored at groundAnchor [128, 244])
             Repeater {
+                id: flock
                 model: root.fr && root.fr.pigeons ? root.fr.pigeons.length : 0
-                Item {
+                Glide {
                     readonly property var entry: root.fr?.pigeons?.[index] || ({x:0,y:0,dir:1})
                     id:birdDelegate
                     property real fallOffset:0
@@ -767,8 +772,9 @@ CooShell {
                         }
                     }
                     visible: (entry.alive && !entry.inRocket) || fallOut.running || floatUp.running
-                    x: entry.x - root.pigeonSpriteSize * 0.5
-                    y: entry.y + fallOffset - root.pigeonSpriteSize * (244.0 / 256.0)
+                    still: root.paused
+                    goal: Qt.point(entry.x - root.pigeonSpriteSize * 0.5, entry.y - root.pigeonSpriteSize * (244.0 / 256.0))
+                    transform: Translate { y: birdDelegate.fallOffset }
                     width: root.pigeonSpriteSize
                     height: root.pigeonSpriteSize
 
@@ -813,17 +819,17 @@ CooShell {
                     width:3+age*0.68; height:width; radius:width/2
                     x:(puff?.x||0)-radius
                     y:(puff?.y||0)-radius-age*0.45
+                    visible:age>0 // the shot itself is drawn one step behind
                     color:"#e7e6df";opacity:Math.max(0,0.32-age*0.032)
                 }
             }
             Repeater {
                 model:root.fr?.projectiles?.length || 0
-                Item {
+                Glide {
                     readonly property var shot:root.fr?.projectiles?.[index]
                     visible:!!shot && shot.wep!==6
-                    x:shot?.x||0; y:shot?.y||0
-                    Behavior on x {enabled:!!shot && shot.age>1 && !root.paused; NumberAnimation {duration:26}}
-                    Behavior on y {enabled:!!shot && shot.age>1 && !root.paused; NumberAnimation {duration:26}}
+                    still:root.paused; age:shot?.age||0
+                    goal:Qt.point(shot?.x||0,shot?.y||0)
                     readonly property bool dropping:shot?.wep===0 || shot?.wep===5 || shot?.wep===10
                     Image {
                         id: thrown
@@ -863,24 +869,27 @@ CooShell {
             // Kamikaze rocket_flight sprites
             Repeater {
                 model: root.fr && root.fr.projectiles ? root.fr.projectiles.length : 0
-                Loader {
+                Glide {
                     id: rider
                     readonly property var entry: root.fr?.projectiles?.[index] || ({x:0,y:0})
-                    active:entry.wep===6
-                    x:entry.x; y:entry.y
+                    still:root.paused; age:entry.age||0
+                    goal:Qt.point(entry.x,entry.y)
                     rotation:Math.atan2(entry.vy||0,Math.abs(entry.vx)||1)*180/Math.PI*(entry.vx<0?-1:1)
                     transform:Scale { xScale:entry.vx<0?-1:1 }
-                    sourceComponent: RocketBird { size:root.pigeonSpriteSize; dark:rider.entry.team===1; tick:root.frameNo }
+                    Loader {
+                        active:rider.entry.wep===6
+                        sourceComponent: RocketBird { size:root.pigeonSpriteSize; dark:rider.entry.team===1; tick:root.frameNo }
+                    }
                 }
             }
 
             // The Airdrop flying squadron (5 flapping pigeons in formation)
             Repeater {
                 model: root.fr && root.fr.airdrops ? root.fr.airdrops.length : 0
-                Item {
+                Glide {
                     readonly property var entry: root.fr?.airdrops?.[index] || ({x:0,y:0,dir:1})
-                    x: entry.x
-                    y: entry.y
+                    still: root.paused
+                    goal: Qt.point(entry.x,entry.y)
                     Repeater {
                         model: 5
                         FlockBird {

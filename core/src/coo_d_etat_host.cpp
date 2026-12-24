@@ -111,10 +111,11 @@ std::string MatchHost::call(const std::string& method,const std::vector<std::str
 // The viewer's side of a match: its keys as the rules' input, and how fast a match against the computer
 // is played back. One per host, as the session's own loop asks for the pace.
 static void attachViewer(gk::HostConfig& c) {
-    struct Viewer { std::atomic<bool> fast{false}, done{false}; int skipped=-1; Tempo tempo; };
+    struct Viewer { std::atomic<bool> fast{false}, done{false}, hold{false}; int skipped=-1; Tempo tempo; };
     auto viewer=std::make_shared<Viewer>();
     c.pace=[viewer](const gk::Game& gg,int input){
         const auto& g=static_cast<const CooDEtatGame&>(gg);
+        if(viewer->hold) return 0.0;
         if(g.tick()==0){ viewer->tempo=Tempo(); viewer->skipped=-1; }
         const bool watching=g.activeTeam()!=0;
         if(viewer->done && !watching && Tempo::mayFinish(g)) viewer->skipped=g.turnsPlayed();
@@ -126,6 +127,7 @@ static void attachViewer(gk::HostConfig& c) {
         auto on = [&](const char* k) { return in.contains(k) && in[k].is_boolean() && in[k].get<bool>(); };
         viewer->fast=on("fast");
         viewer->done=on("done");
+        viewer->hold=on("hold");
         if(on("done")) return 0;
         if(in.contains("slot") && in["slot"].is_number_integer()){
             auto slot=in["slot"].get<int64_t>();
@@ -246,6 +248,14 @@ std::unique_ptr<MatchHost> makeHost(
             {"shotsLeft", g.shotsLeft()}, {"turns", g.turnsPlayed()},
             {"p0Alive", p0Alive}, {"p1Alive", p1Alive}, {"p0Hp", p0Hp}, {"p1Hp", p1Hp}
         };
+    };
+
+    // The view asks once per drawn frame. A tick it has already seen needs no new picture.
+    c.pictureView = [picture = c.picture](const gk::Game& gg, const json& in, json& out) {
+        const auto& g = static_cast<const CooDEtatGame&>(gg);
+        if (in.is_object() && in.contains("seen") && in["seen"].is_number_integer() && in["seen"].get<int64_t>() == g.tick() &&
+            !g.over() && g.phase() != Phase::VictoryDigest) { out["same"] = true; return; }
+        picture(g, out);
     };
 
     auto host = std::make_unique<MatchHost>(c, std::move(mpNet));
