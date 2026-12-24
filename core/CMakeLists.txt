@@ -21,6 +21,7 @@ logos_module(
         src/coo_d_etat.h
         src/coo_d_etat.cpp
         src/duel.h
+        src/tempo.h
         src/coo_d_etat_host.h
         src/coo_d_etat_host.cpp
         gk/game.h

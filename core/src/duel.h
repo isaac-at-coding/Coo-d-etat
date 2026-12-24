@@ -2,6 +2,7 @@
 #include "coo_d_etat.h"
 #include "board.h"
 #include "mp.h"
+#include "tempo.h"
 #include <sodium.h>
 #include <sys/stat.h>
 #include <algorithm>
@@ -182,7 +183,7 @@ class Duel {
     Params params_;
     int side = 0;
     bool shared = false, leaving = false;
-    unsigned replayFrame = 0;
+    Tempo tempo;
     size_t shown = 0, consumed = 0;        // the room's parts shown, and inputs shown of the next one
     std::vector<int> pending;              // this turn's inputs, not sent yet
     int pendingTurn = -1;
@@ -190,6 +191,10 @@ class Duel {
     std::vector<int> winners;
     bool ended = false;
 
+    // Ticks to play now for the player at this keyboard. Finished: the rest of the turn runs off.
+    int pace(int input, bool finishedActing, bool fast) {
+        return finishedActing && Tempo::mayFinish(*match) ? Tempo::kDone : tempo.ticks(*match, input, false, fast);
+    }
     bool done() const { return ended || duel::finished(*match); }
     void advance(int input) {
         auto error = match->step(input, {});
@@ -207,7 +212,7 @@ class Duel {
     }
 
     // Everything the network side needs, under the player's lock. Returns the waiting text.
-    std::string sync(gk::mp::Player& p, int input) {
+    std::string sync(gk::mp::Player& p, int input, bool done, bool fast) {
         gk::mp::Room& r = p.room();
         if (r.isVoid()) { fault = "This match can't go on (" + r.why() + "). Return to the menu to start another."; return ""; }
         if (side == 1 && !r.open().is_null() && r.open()["body"]["params"] != params_.toJson()) {
@@ -229,7 +234,8 @@ class Duel {
         auto* rules = static_cast<const duel::Rules*>(r.game());
         // The rival's turn plays back at 1.5x while aiming and moving; only a backlog of more than one
         // part (after a restart, say) is caught up faster.
-        int budget = rules->parts.size() > shown + 1 ? duel::kCatchUpPerFrame : 1 + int(shown < rules->parts.size() && match->phase()==Phase::Turn && (++replayFrame%2)==0);
+        int budget = shown < rules->parts.size() ? tempo.ticks(*match, rules->parts[shown].second[consumed], true, fast) : 0;
+        if (rules->parts.size() > shown + 1) budget = std::max(budget, duel::kCatchUpPerFrame);
         while (budget > 0 && shown < rules->parts.size() && pending.empty()) {
             const auto& keys = rules->parts[shown].second;
             while (budget > 0 && consumed < keys.size() && fault.empty()) { advance(keys[consumed++]); budget--; }
@@ -252,8 +258,10 @@ class Duel {
         for (auto& d : r.due()) if (d.seat == side) mine = true;
         if (mine) {
             if (pending.empty()) pendingTurn = match->turnsPlayed();
-            advance(input);
-            pending.push_back(input);
+            for (int n = pace(input, done, fast); n-- > 0 && fault.empty() && !duel::finished(*match) && match->turnsPlayed() == pendingTurn;) {
+                advance(done ? 0 : input);
+                pending.push_back(done ? 0 : input);
+            }
             const bool turnOver = duel::finished(*match) || match->turnsPlayed() != pendingTurn;
             if (turnOver || pending.size() >= duel::kMaxKeys || duel::encode(pending).dump().size() >= duel::kPartBytes) {
                 std::string why;
@@ -349,13 +357,15 @@ public:
         return {{"ok", true}, {"gameId", id}, {"params", params_.toJson()}, {"duel", mode}, {"side", side},
                 {"nameSeed", seed.substr(0, 7)}, {"claimable", false}, {"invite", mode == "host" ? invite : ""}};
     }
-    Json frame(int input, const gk::HostConfig& cfg) {
+    Json frame(int input, bool finishedActing, bool fast, const gk::HostConfig& cfg) {
         std::lock_guard<std::mutex> lock(gameMutex);
         auto& g = *match;
         std::string waiting;
         if (!done() && fault.empty()) {
-            if (shared) advance(input);
-            else waiting = live->with([&](gk::mp::Player& p) { return sync(p, input); });
+            if (shared) {
+                const int turn = g.turnsPlayed();
+                for (int n = pace(input, finishedActing, fast); n-- > 0 && fault.empty() && !done() && g.turnsPlayed() == turn;) advance(finishedActing ? 0 : input);
+            } else waiting = live->with([&](gk::mp::Player& p) { return sync(p, input, finishedActing, fast); });
         }
         bool firstWon, secondWon;
         if (ended && !winners.empty()) { firstWon = winners[0] == 0; secondWon = winners[0] == 1; }
