@@ -20,7 +20,7 @@ constexpr int kSuddenTick=5*60*kTickHz;
 constexpr int kPeckRangeFp=375*kFp*7/20; // 131.25 world units
 constexpr int kFowlitzerCrater=64, kFowlitzerRange=96;
 constexpr int kRunAfter=6, kRunLook=16; // ticks until a walk becomes a run (2 px a tick), px it looks ahead
-constexpr int kAirdropNear=180; // px before its first load the squadron slows down
+constexpr int kAirdropNear=110; // px before its first load the squadron slows down
 // 2.4 points per airborne second. Flapping provides a longer grace period.
 constexpr int fallDamage(int ticks,bool flapped=false) {
     const int t=flapped ? ticks-48 : ticks;
