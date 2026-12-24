@@ -17,6 +17,8 @@ constexpr int kFp = 256;
 constexpr int kAimHeight = 11;
 constexpr int kTickHz = 30;
 constexpr int kSuddenTick=5*60*kTickHz;
+// A flock shares at most 300 hit points: 100 each up to three birds, then 75, 60, 50.
+constexpr int birdHp(int flock) { return flock>3 ? 300/flock : 100; }
 constexpr int kPeckRangeFp=375*kFp*7/20; // 131.25 world units
 constexpr int kFowlitzerCrater=64, kFowlitzerRange=96;
 constexpr int kRunAfter=6, kRunLook=16; // ticks until a walk becomes a run (2 px a tick), px it looks ahead

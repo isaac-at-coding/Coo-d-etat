@@ -2,6 +2,7 @@
 #include <cassert>
 #include <cstdio>
 using namespace coo_d_etat;
+constexpr int full=birdHp(4);   // the hit points a bird of the default flock starts with
 constexpr int pick(Weapon w){return kDropBase+2*kW+int(w);}
 int main(){
     Params p; p.env=0; p.wind=false;
@@ -46,7 +47,7 @@ int main(){
     b.x=a.x+14*kFp; b.y=a.y;
     assert(g.step(pick(Weapon::WingSlap),{}).empty());
     assert(g.step(kInFire,{}).empty());
-    assert(b.vx>0 && b.hp==95 && g.phase()==Phase::Retreat && g.turnTicks()==90 && g.craters().empty());
+    assert(b.vx>0 && b.hp==full-5 && g.phase()==Phase::Retreat && g.turnTicks()==90 && g.craters().empty());
     CooDEtatGame j(seed,p);
     auto& jumper=const_cast<Pigeon&>(j.pigeons()[j.activePigeonIdx()]);
     int y=jumper.y, high=y;
@@ -55,8 +56,8 @@ int main(){
         assert(j.step(frames==0?kInJump:0,{}).empty());++frames;
         high=std::min(high,int(jumper.y));
     } while(!jumper.grounded && frames<60);
-    assert(y-high>8*kFp && frames<26 && jumper.hp==100);
+    assert(y-high>8*kFp && frames<26 && jumper.hp==full);
     jumper.grounded=false;jumper.vy=kFp;jumper.descentTicks=90;jumper.dropFp=20*kFp;
-    assert(j.step(0,{}).empty() && jumper.hp==100);
+    assert(j.step(0,{}).empty() && jumper.hp==full);
     puts("All four supply outcomes, backwards shot, slap, jump and short fall passed");
 }

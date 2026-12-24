@@ -36,6 +36,8 @@ Private matches use Logos Delivery and do not award RLN membership. If the conne
 
 ### Good to know
 
+A flock shares at most 300 hit points: up to three birds have 100 each, in flocks of four, five and six it is 75, 60 and 50.
+
 If the game's icon shows a red ✕, Delivery Module is missing. Install it, then restart Basecamp.
 
 Basecamp warns that the packages are unsigned and asks you to confirm each install. That is expected for this beta.

@@ -111,10 +111,11 @@ CooDEtatGame::CooDEtatGame(const std::string& seedHex, const Params& p) : params
                                       : static_cast<Env>(rng_.below(3));
     wind_ = static_cast<int>(rng_.below(15)) - 7;
     if(!p.wind) wind_=0;
-    int32_t totalHp = params_.enemyPigeons * 100;
+    int32_t totalHp = params_.enemyPigeons * birdHp(params_.enemyPigeons);
     hpPerChunk_ = std::max<int32_t>(1, totalHp / static_cast<int32_t>(params_.goalChunks));
     generateTerrain();
     spawnPigeons();
+    for (auto& p : pigeons_) p.hp = static_cast<int16_t>(birdHp(p.team ? params_.enemyPigeons : params_.playerPigeons));
     spawnInitialMines();
     startTurn(0);
 }
