@@ -21,6 +21,7 @@ Rectangle {
         if(!win) return "Win a verified match to claim a free membership for sending messages on Logos Delivery."
         if(!game.checkedWin) return "Replay verification failed. "+(game.check.result?.reason || "This match can’t be claimed.")
         if(!eligible) return "This replay exceeds the claim size limit."
+        if(status==="early") return "You played faster than the match clock. The claim goes out in "+game.claimSt.left+" s. Keep this screen open."
         if(pending && game.claimSt.message)return game.claimSt.message
         if(status==="asking") return "The gifter is checking your replay and proofs. This may take a minute or two."
         if(status==="pending") return "Registration submitted. Waiting for confirmation…"
@@ -75,7 +76,7 @@ Rectangle {
             Text {text:"RLN MEMBERSHIP";color:"#78dfd0";font.pixelSize:13;font.letterSpacing:1.4;font.bold:true}
             Text {width:parent.width;wrapMode:Text.Wrap;color:"#e4f3f9";font.pixelSize:15;textFormat:Text.PlainText;text:result.detail}
             MenuAction {
-                visible:eligible && status!=="active";enabled:!pending
+                visible:eligible && status!=="active";enabled:!pending && status!=="early"
                 width:parent.width; primary:true; label:pending?"Claim in progress…":status==="failed"?"Retry claim":"Claim RLN membership"
                 onTapped:game.claimMembership()
             }

@@ -112,7 +112,10 @@ Item {
             if(serial!==shell.matchSerial || request!==shell.claimRequest || shell.info?.gameId!==match)return
             shell.claimBusy=false
             const r=shell.parse(raw)
-            if(r?.ok && ["asking","pending","active","failed"].includes(r.state)){
+            if(r?.ok && r.state==="early"){
+                // A match played fast is claimed once it is as old as its ticks.
+                shell.claimSt={state:"early",at:Date.now()+r.waitMs,left:Math.ceil(r.waitMs/1000)}
+            }else if(r?.ok && ["asking","pending","active","failed"].includes(r.state)){
                 shell.claimSt=r
             }else if(submit && r?.error){
                 shell.claimSt={state:"failed",message:r.error}
@@ -124,6 +127,15 @@ Item {
         })
     }
     function claimMembership(){requestClaimStatus(true)}
+    Timer {
+        interval:500;repeat:true
+        running:shell.activeNow && shell.claimSt.state==="early"
+        onTriggered:{
+            const at=shell.claimSt.at, left=Math.ceil((at-Date.now())/1000)
+            if(left<=0)shell.requestClaimStatus(true)
+            else if(left!==shell.claimSt.left)shell.claimSt={state:"early",at:at,left:left}
+        }
+    }
     Timer {
         interval:3000;repeat:true
         running:shell.activeNow && !!shell.info && shell.claimPending
