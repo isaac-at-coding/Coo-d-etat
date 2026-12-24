@@ -311,11 +311,12 @@ Item {
             }
         }
         Rectangle {
+            visible: !(game.networkDuel && game.rivalTurn && game.nothingToWind)
             anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom:parent.top; anchors.bottomMargin:5
             width: selection.implicitWidth+20; height:23; radius:11; color:hud.navy
             Text {
                 id:selection; anchors.centerIn:parent; color:"white";font.bold:true;font.pixelSize:11
-                text:game.finishHeld?"HOLD TO END THE TURN":!game.mayFinish && !game.myTurn && !hud.s.charging && hud.s.phase!==3 && hud.s.turns<5?(game.kFast?"FAST-FORWARD":"Hold Space to fast-forward"):hud.s.phase===4?"MOVE OR FLAP"+(game.mayFinish?"   •   E ends the turn":""):hud.s.secondShot?"SHOTGUN   •   One shot left":game.selected===4 && hud.s.planted?"MINE PLANTED   •   Choose another item":game.selected===9?"WING SLAP   •   Face a nearby bird and press Space":game.selected===10?"FOWLITZER   •   Fires backwards":game.selected===7?(hud.s.hookX>=0?"HOOK   •   A/D swing   W/S reel   Space release":"HOOK   •   Aim at terrain and press Space"):game.selected===8?"PECK   •   Hold Space   •   "+(hud.s.peckLeft||0)+" left":game.weapons[game.selected].name+([1,3].includes(game.selected)?"    "+hud.s.fuseSec+"s":"")
+                text:game.finishHeld?"HOLD TO END THE TURN":!game.mayFinish && !game.myTurn && !game.nothingToWind && !hud.s.charging && hud.s.phase!==3 && hud.s.turns<5?(game.kFast?"FAST-FORWARD":"Hold Space to fast-forward"):hud.s.phase===4?"MOVE OR FLAP"+(game.mayFinish?"   •   E ends the turn":""):hud.s.secondShot?"SHOTGUN   •   One shot left":game.selected===4 && hud.s.planted?"MINE PLANTED   •   Choose another item":game.selected===9?"WING SLAP   •   Face a nearby bird and press Space":game.selected===10?"FOWLITZER   •   Fires backwards":game.selected===7?(hud.s.hookX>=0?"HOOK   •   A/D swing   W/S reel   Space release":"HOOK   •   Aim at terrain and press Space"):game.selected===8?"PECK   •   Hold Space   •   "+(hud.s.peckLeft||0)+" left":game.weapons[game.selected].name+([1,3].includes(game.selected)?"    "+hud.s.fuseSec+"s":"")
             }
         }
     }
@@ -332,6 +333,7 @@ Item {
         label:game.mayFinish?"E":"»"
         hint:game.mayFinish?"End turn (hold E)":"Fast-forward (hold Space)"
         border.color:game.kFast && !game.mayFinish?hud.gold:"#90ffffff"
+        opacity:game.mayFinish || !game.nothingToWind?1:.45
         onDownChanged:{ if(game.mayFinish || !down) game.finishKey(down); game.kFast=down && !game.mayFinish }
         Rectangle {
             anchors.centerIn:parent; z:-1; radius:width/2; height:width

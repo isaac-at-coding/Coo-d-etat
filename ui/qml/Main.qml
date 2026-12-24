@@ -41,6 +41,8 @@ CooShell {
     // The rest of the own turn can be given up: the retreat with a tap of E, a turn still open by holding it.
     readonly property bool mayFinish: screen==="play" && !fr?.waiting && !st.charging && (st.phase===0 || st.phase===4) && (localDuel || st.activeTeam===side)
     property int finishedTurn: -1
+    // Online there is something to wind forward only while a move of theirs is being shown.
+    readonly property bool nothingToWind: networkDuel && (!!fr?.waiting || online.still)
     readonly property bool finishing: mayFinish && finishedTurn===st.turns
     readonly property bool finishHeld: endHold.running
     Timer { id: endHold; interval: 600; onTriggered: root.finish() }
