@@ -246,7 +246,8 @@ std::unique_ptr<MatchHost> makeHost(
         json ads = json::array();
         for (const auto& ad : g.airdrops()) {
             if (!ad.active) continue;
-            ads.push_back({{"x", ad.x / kFp}, {"y", ad.y / kFp}, {"dir", ad.vx > 0 ? 1 : -1}});
+            ads.push_back({{"x", ad.x / kFp}, {"y", ad.y / kFp}, {"dir", ad.vx > 0 ? 1 : -1},
+                           {"team", ad.team}, {"target", ad.dropXs[2]}, {"loaded", ad.loaded()}});
         }
         out["airdrops"] = std::move(ads);
 

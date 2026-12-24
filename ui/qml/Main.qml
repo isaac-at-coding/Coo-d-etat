@@ -359,8 +359,8 @@ CooShell {
         const projs = f.projectiles || []
         if (projs.length > 0) return projs[0].x+ahead(projs[0].vx,90)
         if (aftermath) return thrown().x
-        const ads = f.airdrops || []
-        if (ads.length > 0) return ads[0].x
+        const run = (f.airdrops || []).find(a=>a.loaded)
+        if (run) return run.target
         const pgs = f.pigeons || []
         const ap = root.st.activePigeon
         if (ap !== undefined && ap >= 0 && ap < pgs.length && pgs[ap].alive) return pgs[ap].x
@@ -638,7 +638,7 @@ CooShell {
             width: root.rw
             height: root.rh
             readonly property bool rival: root.rivalTurn && root.st.phase===0
-            readonly property bool tracking: !!(root.fr && ((root.fr.projectiles||[]).length || (root.fr.airdrops||[]).length))
+            readonly property bool tracking: !!(root.fr && ((root.fr.projectiles||[]).length || (root.fr.airdrops||[]).some(a=>a.loaded)))
             readonly property bool widen: rival && !tracking && (
                 Math.abs(root.cameraFocusX()-root.lastX)*screenBox.baseK*root.zoom > screenBox.width*.41 ||
                 Math.abs(root.cameraFocusY()-root.lastY)*screenBox.baseK*root.zoom > screenBox.height*.37)
@@ -956,7 +956,7 @@ CooShell {
                             x:(index-2)*25*entry.dir-width/2
                             y:Math.abs(index-2)*5-height/2
                             flying:true; clock:root.frameNo+index*4; mirrored:entry.dir<0
-                            dark:root.st.activeTeam===1
+                            dark:entry.team===1
                         }
                     }
                 }

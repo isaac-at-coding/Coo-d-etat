@@ -483,6 +483,7 @@ std::string CooDEtatGame::step(int input, const std::vector<int64_t>& digests) {
     for (auto& b : blasts_) if (b.ttl > 0) --b.ttl;
     blasts_.erase(std::remove_if(blasts_.begin(), blasts_.end(), [](const Blast& b) { return b.ttl <= 0; }), blasts_.end());
 
+    stepAirdrops();
     if (phase_ == Phase::VictoryDigest) {
         stepPigeons();
         stepAnimations();
@@ -504,11 +505,10 @@ std::string CooDEtatGame::step(int input, const std::vector<int64_t>& digests) {
             }
         }
     } else if (phase_ == Phase::Action) {
-        stepAirdrops();
         stepProjectiles();
         bool anyActive = false;
         for (const auto& pr : projectiles_) if (pr.active) { anyActive = true; break; }
-        for (const auto& ad : airdrops_) if (ad.active) { anyActive = true; break; }
+        for (const auto& ad : airdrops_) if (ad.loaded()) { anyActive = true; break; }
         if (!anyActive) {
             if (shotsLeft_ > 0 && activePigeon_ >= 0 && pigeons_[activePigeon_].alive && turnTicks_ > 0) phase_ = Phase::Turn;
             else finishAttack();
@@ -524,7 +524,6 @@ std::string CooDEtatGame::step(int input, const std::vector<int64_t>& digests) {
             phase_=Phase::Settle; settleTicks_=1;
         }
     } else if (phase_ == Phase::Settle) {
-        stepAirdrops();
         stepProjectiles();
         if (allSettled()) {
             // One fixed second of tide per handover. Finish drowning checks
@@ -912,8 +911,11 @@ void CooDEtatGame::fireCurrentWeapon(int power, int column, int direction) {
 
 void CooDEtatGame::stepAirdrops() {
     for (auto& ad : airdrops_) {
-        if (!ad.active) continue;
-        ad.x += ad.vx;
+        if (!ad.active || (phase_ == Phase::VictoryDigest && ad.loaded())) continue;
+        // Hurries in and away, takes its time over the target.
+        const int first = ad.dropXs[ad.vx > 0 ? 0 : 4] * kFp;
+        const bool far = !ad.loaded() || std::abs(first - ad.x) > kAirdropNear * kFp;
+        ad.x += far ? ad.vx * 4 : ad.vx;
         int ax = ad.x / kFp;
         for (int i = 0; i < 5; ++i) {
             if (ad.dropped[i]) continue;
@@ -1414,7 +1416,7 @@ int CooDEtatGame::aliveCount(uint8_t team) const {
 bool CooDEtatGame::allSettled() const {
     for (const auto& p : pigeons_) if (p.alive && !p.grounded) return false;
     for (const auto& pr : projectiles_) if (pr.active) return false;
-    for (const auto& ad : airdrops_) if (ad.active) return false;
+    for (const auto& ad : airdrops_) if (ad.loaded()) return false;
     for (const auto& m : mines_) if (m.active && m.triggered) return false;
     return true;
 }

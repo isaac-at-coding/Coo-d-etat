@@ -19,6 +19,7 @@ constexpr int kTickHz = 30;
 constexpr int kSuddenTick=5*60*kTickHz;
 constexpr int kPeckRangeFp=375*kFp*7/20; // 131.25 world units
 constexpr int kFowlitzerCrater=64, kFowlitzerRange=96;
+constexpr int kAirdropNear=180; // px before its first load the squadron slows down
 // 2.4 points per airborne second. Flapping provides a longer grace period.
 constexpr int fallDamage(int ticks,bool flapped=false) {
     const int t=flapped ? ticks-48 : ticks;
@@ -171,7 +172,8 @@ struct AirdropRun {
     int16_t dropXs[5] = {0, 0, 0, 0, 0};
     bool    dropped[5] = {false, false, false, false, false};
     uint8_t team = 0;
-    bool    active = false;
+    bool    active = false;             // still over the map; the turn only waits for the loads
+    bool loaded() const { return active && !(dropped[0] && dropped[4]); }
 };
 
 struct Crater {
