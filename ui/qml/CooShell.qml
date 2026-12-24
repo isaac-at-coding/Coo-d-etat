@@ -368,7 +368,8 @@ Item {
             // Waiting for the next input batch does not change the scene.
             const prev=shell.fr
             if(!opening && shell.networkDuel && !f.over && !f.closed &&
-               f.tick===prev?.tick && f.waiting===prev.waiting && f.status===prev.status && f.closed===prev.closed) return
+               f.tick===prev?.tick && f.waiting===prev.waiting && f.status===prev.status && f.closed===prev.closed &&
+               !f.settling && !prev.settling) return
             shell.fr = f
             if(opening){
                 frameDeadline.stop()
@@ -386,7 +387,8 @@ Item {
     // A shared or online match plays its ticks when asked, 30 times a second. Against the computer the
     // core keeps its own clock: asking once per drawn frame shows each tick when it happens.
     // Keep at most one missed step, so a stall never causes a burst of queued input requests.
-    readonly property int askRate: info?.duel ? 30 : 60
+    // The film of a rival's turn may run a tenth slower or faster: by asking so much less or more often.
+    readonly property real askRate: info?.duel ? 30*(fr?.rate ?? 1) : 60
     readonly property bool advancing: screen==="play" && (networkDuel ? !fr?.closed : !paused && activeNow)
     FrameAnimation {
         running:shell.advancing && shell.activeNow

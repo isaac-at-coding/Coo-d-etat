@@ -18,7 +18,7 @@ Item {
     property real angle: 0
     property bool aimed: false
     readonly property bool planned: item>=0 || aimed
-    readonly property bool thinking: watching && still && game.st.phase===0
+    readonly property bool thinking: watching && still && (game.st.phase===0 || game.st.phase===4)
     property int turning: 0                // +1 / -1 while a key is down
     property var goal: null                // the angle to be taken in the own turn
     property int planner: -1               // the bird it was made for: it may die before its turn
@@ -110,7 +110,7 @@ Item {
         readonly property string notice: online.game.fr?.status||""
         visible: online.game.screen==="play" && online.game.networkDuel && !online.game.fr?.waiting && (notice!=="" || (online.watching && online.still))
         y: 100
-        text: notice || (online.thinking ? (online.game.names[online.game.st.activePigeon]||"The rival")+" is thinking…" : "Waiting for their move…")
+        text: notice || (online.thinking ? (online.game.names[online.game.st.activePigeon]||"The rival")+(online.game.st.phase===4?" takes cover…":" is thinking…") : "Waiting for their move…")
         tint: notice ? "#ffc86a" : "white"
         SequentialAnimation on opacity {
             running: online.still && online.watching; loops: Animation.Infinite; alwaysRunToEnd: true
