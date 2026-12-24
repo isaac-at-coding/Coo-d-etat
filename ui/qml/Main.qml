@@ -44,7 +44,7 @@ CooShell {
     readonly property bool finishing: mayFinish && finishedTurn===st.turns
     readonly property bool finishHeld: endHold.running
     Timer { id: endHold; interval: 600; onTriggered: root.finish() }
-    function finish() { if (mayFinish) finishedTurn=st.turns }
+    function finish() { if (mayFinish && !kFire) finishedTurn=st.turns }
     function finishKey(down) {
         if(!down) endHold.stop()
         else if(st.phase===4) finish()
