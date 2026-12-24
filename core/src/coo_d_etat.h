@@ -336,7 +336,7 @@ private:
     int turnsPlayed_ = 0;
 
     Weapon weapon_ = Weapon::Poozooka;
-    int fuseSec_ = 3;
+    int fuseSec_ = 2;
     int waterHits_=0;
     bool lastSlapHit_ = false;
     int fireCount_=0, firedWeapon_=-1;

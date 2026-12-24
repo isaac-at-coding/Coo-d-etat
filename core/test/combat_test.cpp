@@ -41,6 +41,7 @@ int main(){
                 for(int n=0;n<160 && b.alive;n++) assert(g.step(0,{}).empty());
                 assert(!b.alive && !b.inRocket && !g.blasts().empty());
             }else{
+                assert(initial.fuse==2*kTickHz);
                 for(int n=0;n<110 && g.projectiles().size()==1;n++) assert(g.step(0,{}).empty());
                 assert(g.projectiles().size()==4);
                 int expected[]={-390,-135,135,390};
