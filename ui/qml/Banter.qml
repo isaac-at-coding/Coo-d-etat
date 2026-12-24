@@ -7,7 +7,7 @@ Item {
     required property var game
     required property var world
     property var tags: []
-    readonly property int now: game.frameNo
+    readonly property int now: game.frameNo-game.frameNo%6 // five times a second will do
     readonly property int calmFor: game.calmFrom>=0 ? now-game.calmFrom : -1
     // Not while a player is walking or aiming either.
     readonly property var active: game.fr?.pigeons?.[game.st.activePigeon]
@@ -75,10 +75,10 @@ Item {
     FontMetrics { id: words; font.bold:true; font.pixelSize:12 }
     Item {
         readonly property var at: banter.speaker>=0 ? banter.place(banter.speaker,banter.line) : null
-        readonly property int age: banter.now-banter.since
         visible: !!at
         x: at?.x||0; y: at?.y||0; width: at?.w||0; height: at?.h||0
-        opacity: Math.min(1,age/4,(85-age)/6)
+        opacity: at ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration:120 } }
         Rectangle { x:(parent.at?.foot||0)-5; y:parent.height-7; width:10; height:10; rotation:45; color:"#fffdf2"; border.color:"#33304a"; border.width:1.5 }
         Rectangle { anchors.fill:parent; radius:9; color:"#fffdf2"; border.color:"#33304a"; border.width:1.5 }
         Rectangle { x:(parent.at?.foot||0)-6; y:parent.height-8; width:12; height:6; color:"#fffdf2" }

@@ -4,16 +4,16 @@ import QtQuick
 Item {
     id: far
     required property var game
-    readonly property real time: game.sceneTime
+    readonly property real time: game.frameNo/30
     Repeater {
-        model: 5
+        model: 3
         Canvas {
             id: gull
             required property int index
             readonly property real way: (far.time*(.017+.0012*index)+index*.031+.62)%1.35 // off the picture a quarter of the time
             visible: way<1.04
             width: 20-index*2; height: 9
-            x: (way-.03)*far.width; y: far.height*(.17+.021*(index*3%5))+5*Math.sin(far.time*.6+index)
+            x: (way-.03)*far.width; y: far.height*(.17+.021*(index*2%3))+5*Math.sin(far.time*.6+index)
             opacity: .42
             transform: Scale { origin.y:5; yScale:Math.sin(far.time*.9+index*2)>-.2 ? .55+.45*Math.sin(far.time*7+index*1.7) : .8 }
             onPaint: {
