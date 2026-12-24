@@ -41,7 +41,7 @@ class Tempo {
         const auto from=g.pigeons()[who];
         for(int n=kReact;n>0 && !ahead.over() && ahead.activePigeonIdx()==who;n--){
             ahead.step(input,{});
-            if(!to.alive || to.y-from.y>kDrop*kFp || mineTicking(ahead)) return true;
+            if(!to.alive || (!to.grounded && to.y-from.y>kDrop*kFp) || mineTicking(ahead)) return true;
         }
         return false;
     }
