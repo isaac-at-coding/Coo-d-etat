@@ -1530,7 +1530,7 @@ nlohmann::json CooDEtatGame::summary() const {
 gk::Spec spec() {
     gk::Spec s;
     s.id = "coo-d-etat";
-    s.rulesVersion = 17;
+    s.rulesVersion = 18;
     s.make = [](const std::string& seedHex, const nlohmann::json& params,
                 gk::Limits& lim, std::string& why) -> std::unique_ptr<gk::Game> {
         Params p;
