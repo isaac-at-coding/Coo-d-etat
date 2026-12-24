@@ -7,7 +7,7 @@ Rectangle {
     readonly property bool win: !!f.won
     readonly property bool draw: f.why==="draw"
     // Online matches that the rules didn't end.
-    readonly property var ending: ({"rival left":"The other flock flew the coop.","rival out of step":"The other flock's moves didn't add up.","too slow":"Your turn ran out of time."})
+    readonly property var ending: ({"rival left":"The other flock flew the coop.","rival too slow":"The other flock took too long.","rival out of step":"The other flock's moves didn't add up.","too slow":"Your turn ran out of time."})
     readonly property int seconds: f.seconds || 0
     readonly property int perspective:game.localDuel && f.winner>=0?f.winner:game.side
     readonly property bool eligible: game.claimEligible

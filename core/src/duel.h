@@ -360,6 +360,9 @@ class Duel {
     int64_t began = 0;                     // when both were in
     int64_t filmFrom = 0, stoodFrom = 0;   // not before this moment; since when the end of a pause is held
     int64_t mineRound = -1, mineSince = 0; // the round we have to act in, and since when we knew
+    int64_t turnFrom = 0;                  // when our own turn began
+    int64_t waited = 0, waitedAt = 0;      // how long we waited for the rival in this turn, with nothing of it left to show,
+    int waitedTurn = -1;                   // in all its parts together
     size_t heard = 0;                      // messages the room held when it last got a new one,
     int64_t heardAt = 0, lookAt = 0, lookEvery = 0, lookedAt = 0;   // when that was, and when to ask the Store again
     int late = 0;                          // how often the Store had what live delivery didn't bring
@@ -423,9 +426,19 @@ class Duel {
         return !resumed && (mineRound != r.round() || nowMs() - mineSince < r.deadline(rules->slot()) - gk::mp::kSkewMs);
     }
 
+    // How long a rival is waited for in one turn: its length and 90 s. A room counts for each part anew, so somebody who
+    // sends a little just in time could go on for minutes.
+    int64_t patience(const gk::mp::Room& r) const { return std::max(r.deadline("turn") - 1000LL * params_.turnSeconds, r.deadline("turn") / 2); }
+
     // Whether the match is over for a reason the rules don't know. True = nothing more to play.
     bool broken(const gk::mp::Room& r) {
         const int rival = 1 - side;
+        if (const int turn = duel::late(wire); turn && !leaving) {
+            // They stopped waiting. Were we that slow, by our own clock? If not, they simply left.
+            const bool slow = turn == match->turnsPlayed() && turn == pendingTurn && nowMs() - turnFrom > patience(r) - 40000;
+            end({slow ? rival : side}, slow ? "too slow" : "rival left");
+            return true;
+        }
         if (r.over() && !r.live()[(size_t)side]) {
             if (!leaving && wronged(r)) end({side}, "rival left");
             else end(r.winners(), leaving ? "you left" : "too slow");
@@ -617,7 +630,7 @@ class Duel {
     }
     // True when a part went out: what follows it is decided, or another's.
     bool step(gk::mp::Player& p, int input) {
-        if (match->turnsPlayed() != pendingTurn) { pendingTurn = match->turnsPlayed(); shares = 0; allowed = allowance(); firstKey = SIZE_MAX; }
+        if (match->turnsPlayed() != pendingTurn) { pendingTurn = match->turnsPlayed(); turnFrom = nowMs(); shares = 0; allowed = allowance(); firstKey = SIZE_MAX; }
         if (pending.empty()) ration();
         const Phase before = match->phase();
         advance(input);
@@ -701,7 +714,19 @@ class Duel {
             }
             // The rival is due. Past the deadline, the match is ours (two players: a skip is an exit).
             listen(r, 10000);
-            const int64_t since = r.dueSince(d.seat), now = nowMs(), left = since + r.deadline(d.slot) - now;
+            const int64_t since = r.dueSince(d.seat), now = nowMs();
+            if (waitedTurn != match->turnsPlayed()) { waitedTurn = match->turnsPlayed(); waited = 0; waitedAt = now; }
+            if (trouble.empty()) waited += std::clamp<int64_t>(now - waitedAt, 0, 1000);   // not while our own line is down, or this computer slept
+            waitedAt = now;
+            int64_t left = since + r.deadline(d.slot) - now;
+            if (left > 0 && rules->ofTurn) {
+                left = std::min(left, patience(r) - waited);
+                if (left <= 0) {
+                    duel::note(wire, key, "late", std::to_string(match->turnsPlayed()));
+                    end({side}, "rival too slow");
+                    return "";
+                }
+            }
             if (left <= 0) {
                 std::string why;
                 p.skip(d.seat, why);
@@ -744,7 +769,7 @@ public:
         const int64_t now = nowMs();
         if (want && !asked) {
             asked = true;
-            if (side == 1 && offered().empty()) duel::noteRematch(wire, key, "");
+            if (side == 1 && offered().empty()) duel::note(wire, key, "rematch", "");
         }
         if (!askAt) { askEvery = 3000; askAt = now + askEvery; }
         if (now >= askAt) {
@@ -756,7 +781,7 @@ public:
         return {{"ok", true}, {"host", side == 0}, {"asked", asked}, {"wanted", wire->wanted || !wire->offer.empty()}, {"offer", wire->offer}};
     }
     std::string offered() const { std::lock_guard<std::mutex> l(wire->m); return wire->offer; }
-    void offer(const std::string& code) { std::lock_guard<std::mutex> guard(gameMutex); duel::noteRematch(wire, key, code); }
+    void offer(const std::string& code) { std::lock_guard<std::mutex> guard(gameMutex); duel::note(wire, key, "rematch", code); }
     bool canRematch() const { return !shared && seated; }
     bool hosting() const { return side == 0; }
     const Params& params() const { return params_; }

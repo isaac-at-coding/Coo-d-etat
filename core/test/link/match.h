@@ -37,6 +37,8 @@ struct Seat {
 };
 struct Turn { int team = 0; int64_t from = 0, shot = -1, end = -1; };
 
+inline int64_t startAt = 0;                // when the next match begins, for one right after another; 0: by its seed
+
 struct Report {
     bool over = false;
     std::string trouble;
@@ -51,6 +53,8 @@ struct Report {
     int64_t looks = 0, messages[2] = {0, 0}, bytes[2] = {0, 0}, largest = 0, worst10min = 0;
     uint32_t hash[2] = {0, 0};
     int winner[2] = {-2, -2};
+    int64_t endedAt = 0;
+    std::vector<int64_t> at[2];           // when each side's messages went out
 };
 
 // Keys, nonces and so the maps come from the seed too: every version and policy plays the same matches.
@@ -70,7 +74,7 @@ inline Report playMatch(const Conditions& c, uint64_t seed, const nlohmann::json
     using namespace coo_d_etat;
     Report rep;
     seedRandom(seed);
-    now = 1800000000000 + (int64_t)seed * 1000;
+    now = startAt ? startAt : 1800000000000 + (int64_t)seed * 1000;
     auto net = std::make_shared<Network>(c, seed);
     gk::HostConfig cfg;
     cfg.picture = [](const gk::Game&, nlohmann::json&) {};
@@ -172,6 +176,7 @@ inline Report playMatch(const Conditions& c, uint64_t seed, const nlohmann::json
     }
     for (int i : {0, 1}) {
         const auto& d = net->sides[i];
+        rep.at[i] = d.at; rep.endedAt = now;
         rep.messages[i] = d.messages; rep.looks += d.looks; rep.bytes[i] = d.bytes; rep.largest = std::max(rep.largest, d.largest);
         for (size_t a = 0, b = 0; b < d.at.size(); b++) { while (d.at[b] - d.at[a] > 600000) a++; rep.worst10min = std::max(rep.worst10min, (int64_t)(b - a + 1)); }
         rep.hash[i] = seat[i].duel->game().stateHash32();

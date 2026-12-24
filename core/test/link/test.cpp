@@ -306,20 +306,20 @@ void cheats() {
         return took > 0 && t.caught();
     });
     scene(c, 16, "", [&](Table& t, std::string& said) -> Result {
-        // Stalling in small parts: as short and as late as the rules let it.
+        // Stalling in small parts, one every 18 s: as short as the rules let it, or else long ones.
         if (!toPeer(t, 4)) return {};
         t.honest = false;
         const int64_t from = sim::now;
-        int parts = 0; std::string refused;
+        int parts = 0; std::string refused; int64_t lastPart = from;
         const int turn = t.turns();
         while (sim::now - from < 24 * 3600 * 1000LL && !t.ended() && t.turns() == turn) {
-            const int64_t left = t.peer->with([&](gk::mp::Player& p) { return p.room().dueSince(t.peerSide) + p.room().deadline(slotOf(p.room())) - sim::now; });
 #ifdef COO_OLD
             const int least = 120;
 #else
             const int least = duel::kMinPartTicks;
 #endif
-            if (t.peerDue() && left < 3000) {
+            if (t.peerDue() && sim::now - lastPart > 18000) {
+                lastPart = sim::now;
                 for (int n : {1, least, 200}) {        // a short one if it is taken, or else a long one
                     std::vector<int> part((size_t)n, 0);
                     part[0] = kInAimUp;
@@ -331,7 +331,8 @@ void cheats() {
         }
         const double minutes = (double)(sim::now - from) / 60000;
         said = "a turn stalled part by part lasts " + std::to_string(minutes).substr(0, 3) + " min at most (" + std::to_string(parts) + " parts) " + refused;
-        return parts > 1 && minutes < 10;
+        said += ", then: " + t.said();
+        return parts > 3 && minutes < 2.5 && t.ended() && t.caught();
     });
     scene(c, 17, "", [&](Table& t, std::string& said) -> Result {
         // 6000 different messages, all signed by the peer: rounds to come, other states, leaves long ago.
@@ -512,6 +513,31 @@ void film() {
     check(first.size() > 30 && median < 3 && stops < 15 && !frozen && most < 85 && trouble.empty(), "the rival's film starts " + std::to_string(median).substr(0, 3) + " s after the first key, and stops in mid-step in " + std::to_string((int)stops) + " % of " + std::to_string(first.size()) + " turns, in the air " + std::to_string(frozen) + " times, with at most " + std::to_string(most) + " messages " + trouble);
 }
 
+#ifndef COO_OLD
+// Three matches in a row: the messages of the last one count in the next.
+void rematches() {
+    int64_t most = 0; std::string trouble, each; std::vector<double> first; size_t frozen = 0; int over = 0;
+    restless = true;
+    for (uint64_t seed : {1, 2}) {
+        std::vector<int64_t> at[2];
+        std::shared_ptr<duel::Sent> sent[2] = {std::make_shared<duel::Sent>(), std::make_shared<duel::Sent>()};
+        for (uint64_t n = 0; n < 3; n++) {
+            int side = 0;
+            auto r = sim::playMatch(rough(400, 600, .1, .1), offset + 120 + 10 * seed + n, {{"pvp", true}, {"playerPigeons", 3}, {"enemyPigeons", 3}}, 0, [&](Duel& d) { COO_TUNE(d, ""); d.sent = sent[side++]; });
+            sim::startAt = r.endedAt + 3000;
+            trouble += r.trouble; over += r.over; frozen += r.frozen.size();
+            first.insert(first.end(), r.first.begin(), r.first.end());
+            for (int i : {0, 1}) at[i].insert(at[i].end(), r.at[i].begin(), r.at[i].end());
+        }
+        sim::startAt = 0;
+        for (auto& v : at) for (size_t a = 0, b = 0; b < v.size(); b++) { while (v[b] - v[a] > 600000) a++; most = std::max(most, (int64_t)(b - a + 1)); }
+    }
+    restless = false;
+    std::sort(first.begin(), first.end());
+    check(over == 6 && most < 85 && !frozen && trouble.empty(), "three matches in a row with 10 % loss, twice: at most " + std::to_string(most) + " messages in ten minutes, films start " + std::to_string(first[first.size() / 2] / 1000).substr(0, 3) + " s after the first key, p90 " + std::to_string(first[first.size() * 9 / 10] / 1000).substr(0, 3) + ", in the air " + std::to_string(frozen) + " times " + trouble);
+}
+#endif
+
 int main(int argc, char** argv) {
     if (argc > 1) offset = std::strtoull(argv[1], nullptr, 10);
     parts();
@@ -522,6 +548,9 @@ int main(int argc, char** argv) {
     falseSkips();
     taps();
     film();
+#ifndef COO_OLD
+    rematches();
+#endif
     crookedHost();
     interruptions();
     printf(fails ? "%d FAILED\n" : "online play: ok\n", fails);

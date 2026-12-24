@@ -92,6 +92,7 @@ struct Wire {
     std::string friendKey;                 // the other player's public key, once seated: whose notes count
     bool wanted = false;                   // they asked for a rematch, or
     std::string offer;                     // sent the invite to one
+    int late = 0;                          // the turn of ours they stopped waiting for
     int64_t aheadMs = 0;                   // the other side's clock, when it is too far ahead to play with
 
     static int64_t steadyMs() {
@@ -113,18 +114,20 @@ struct Wire {
         return crypto_secretbox_open_easy(reinterpret_cast<unsigned char*>(plain.data()), p + crypto_secretbox_NONCEBYTES,
                                           sealed.size() - crypto_secretbox_NONCEBYTES, p, key.data()) == 0;
     }
-    static std::string noteText(const std::string& topic, const std::string& invite) { return "rematch|" + topic + "|" + invite; }
-    // {"note":"rematch","invite":"" to ask | the invite,"sig"}. Under the lock.
+    static std::string noteText(const std::string& topic, const std::string& kind, const std::string& says) { return kind + "|" + topic + "|" + says; }
+    // {"note":"rematch","invite":"" to ask | the invite,"sig"}, {"note":"late","invite":the turn,"sig"}. Under the lock.
     void read(const nlohmann::json& msg) {
-        if (msg["note"] != "rematch" || !msg.contains("invite") || !msg["invite"].is_string() || !msg.contains("sig") || !msg["sig"].is_string()) return;
-        const std::string invite = msg["invite"], sig = msg["sig"];
+        if ((msg["note"] != "rematch" && msg["note"] != "late") || !msg.contains("invite") || !msg["invite"].is_string() || !msg.contains("sig") || !msg["sig"].is_string()) return;
+        const std::string kind = msg["note"], invite = msg["invite"], sig = msg["sig"];
         unsigned char s[crypto_sign_BYTES], pk[crypto_sign_PUBLICKEYBYTES];
-        const std::string text = noteText(topic, invite);
+        const std::string text = noteText(topic, kind, invite);
         if (friendKey.size() != 2 * sizeof pk || sig.size() != 2 * sizeof s || invite.size() > 512 ||
             sodium_hex2bin(s, sizeof s, sig.data(), sig.size(), nullptr, nullptr, nullptr) ||
             sodium_hex2bin(pk, sizeof pk, friendKey.data(), friendKey.size(), nullptr, nullptr, nullptr) ||
             crypto_sign_verify_detached(s, reinterpret_cast<const unsigned char*>(text.data()), text.size(), pk)) return;
-        if (invite.empty()) wanted = true; else offer = invite;
+        if (kind == "late") late = invite.empty() || invite.size() > 6 || invite.find_first_not_of("0123456789") != std::string::npos ? 0 : std::stoi(invite);
+        else if (invite.empty()) wanted = true;
+        else offer = invite;
     }
     // Off the network: only what was sealed with our secret gets on.
     void take(const std::string& sealed) {
@@ -271,13 +274,14 @@ inline void look(const std::shared_ptr<Wire>& w, int64_t sinceMs) {
     w->cv.notify_all();
 }
 
-// Asks the other player for a rematch, or sends the invite to it. One message.
-inline void noteRematch(const std::shared_ptr<Wire>& w, const gk::mp::Key& key, const std::string& invite) {
+// Tells the other player something the match's own messages can't. One message. "rematch": asks for one, or brings the
+// invite to it. "late": we don't wait for that turn any longer.
+inline void note(const std::shared_ptr<Wire>& w, const gk::mp::Key& key, const std::string& kind, const std::string& invite) {
     unsigned char s[crypto_sign_BYTES];
     std::unique_lock<std::mutex> l(w->m);
-    const std::string text = Wire::noteText(w->topic, invite);
+    const std::string text = Wire::noteText(w->topic, kind, invite);
     crypto_sign_detached(s, nullptr, reinterpret_cast<const unsigned char*>(text.data()), text.size(), key.sk.data());
-    std::string bytes = w->seal(nlohmann::json{{"note", "rematch"}, {"invite", invite}, {"sig", gk::toHex(s, sizeof s)}}.dump()), why;
+    std::string bytes = w->seal(nlohmann::json{{"note", kind}, {"invite", invite}, {"sig", gk::toHex(s, sizeof s)}}.dump()), why;
     if (w->threads) { w->out.push_back({std::move(bytes), "", 0, 0}); w->cv.notify_all(); return; }
     l.unlock();
     if (w->net->send(w->topic, bytes, why)) w->sent->add();
@@ -288,6 +292,8 @@ inline int spent(const std::shared_ptr<Wire>& w) {
     std::lock_guard<std::mutex> l(w->m);
     return (int)w->out.size() + w->sent->count();
 }
+
+inline int late(const std::shared_ptr<Wire>& w) { std::lock_guard<std::mutex> l(w->m); return w->late; }
 
 // Why our last message isn't out yet ("" = it is), and by how much the other clock is ahead (0 = fine).
 inline std::string trouble(const std::shared_ptr<Wire>& w, int64_t& aheadMs) {
