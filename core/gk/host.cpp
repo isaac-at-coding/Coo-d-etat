@@ -217,6 +217,7 @@ std::string Host::newGame(const std::string& optionsJson) {
     o.allowUnfinished = scored;   // a scored game counts however it ends (the rules' score() decides)
     o.pow = pow();
     o.threads = threads_;
+    o.pace = cfg_.pace;
     const char* key = opts.contains("beacon") ? "beacon" : "lezUrl";
     o.beacon = opts.value("practice", false) ? "" : (opts.contains(key) && opts[key].is_string() ? opts[key].get<std::string>() : beaconSource());
     std::string why;
@@ -227,7 +228,7 @@ std::string Host::newGame(const std::string& optionsJson) {
         live_ = s;
     }
     json beacon = s->claimable() ? json{{"id", s->beacon().id}, {"hash", toHex(s->beacon().hash, 32)}, {"ts", s->beacon().tsMs}} : json();
-    return json{{"ok", true}, {"gameId", s->id()}, {"params", o.params}, {"pow", o.pow.toJson()}, {"goal", s->limits().goalChunks},
+    return json{{"ok", true}, {"gameId", s->id()}, {"params", o.params}, {"pow", s->pow().toJson()}, {"goal", s->limits().goalChunks},
                 {"tickHz", s->limits().tickHz}, {"scored", scored}, {"claimable", s->claimable()}, {"practice", s->practiceWhy()}, {"beacon", beacon},
                 {"threads", threads_}}.dump();
 }

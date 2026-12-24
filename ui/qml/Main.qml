@@ -13,7 +13,7 @@ CooShell {
     coreName: "coo_d_etat_core"
     title: "Coo d'État"
     blurb: "Turn-based 2D pigeon artillery across destructible Islands, Canyons, and City skylines generated from the game seed. Account for gradual wind, flap-jump across ledges, dodge mines, and wipe out the rival flock."
-    help: "←→/AD walk · ↑↓/WS aim · Z/Enter flap-jump (2x) · Space fire/charge · 1–9 select · X slap · B Fowlitzer · Q cycle · H guide · F fuse · +/- zoom · P pause"
+    help: "←→/AD walk · ↑↓/WS aim · Z/Enter flap-jump (2x) · Space fire/charge · 1–9 select · X slap · B Fowlitzer · Q cycle · E end turn · Space while watching: fast-forward · H guide · F fuse · +/- zoom · P pause"
     panelWidth: 260
 
     property real lastX: rw/2
@@ -38,6 +38,21 @@ CooShell {
     readonly property bool rivalTurn: screen==="play" && !localDuel && st.activeTeam!==side
     readonly property bool myTurn: screen==="play" && !fr?.waiting && st.phase===0 && (localDuel || st.activeTeam===side)
     serialInput: localDuel || networkDuel || targetSlot>=0 || pulse
+    // The rest of the own turn can be given up: the retreat with a tap of E, a turn still open by holding it.
+    readonly property bool mayFinish: screen==="play" && !fr?.waiting && !st.charging && (st.phase===0 || st.phase===4) && (localDuel || st.activeTeam===side)
+    property int finishedTurn: -1
+    readonly property bool finishing: mayFinish && finishedTurn===st.turns
+    readonly property bool finishHeld: endHold.running
+    Timer { id: endHold; interval: 600; onTriggered: root.finish() }
+    function finish() { if (mayFinish && !kFire) finishedTurn=st.turns }
+    function finishKey(down) {
+        if(!down) endHold.stop()
+        else if(st.phase===4) finish()
+        else if(mayFinish) endHold.restart()
+    }
+    onMayFinishChanged: if(!mayFinish) endHold.stop()
+    // Aiming goes one step per tap, and turns on if the key stays down.
+    function turning(name,down) { return tapped(name) || (down && Date.now()-(taps[name]?.since||0)>150) }
     function assignNames(birds) {
         const pools = [["Marie Antoinest", "Mikhail Gorbachirp", "Cleoflapper", "Liz Crust", "Cooligula", "Richard the Bird", "King Breadward", "Margaret Hatcher", "Boris Swanson", "King Owl-fonso", "Mitch McCawnell", "Nancy Peloafsi", "Cluck Schumer", "Ted Coos", "Gavin Coosom", "Scott Pheasant", "Emperor Birdinand", "John Flock"], ["Oliver Crumbwell", "Fidel Castcrow", "Joseph Starling", "Genghis Crumb", "Nayib Beak-ele", "Michael Coolins", "Captain Cawvalho", "Teddy Roostevelt", "Guy Hawkes", "Martin Coother", "Birdie Sanders", "Hal Wingey", "Julian Aswange", "Eric Coos", "Nick Szacrow", "Edward Crowden", "Heron Swartz"]]
         let seed=parseInt(info?.nameSeed||"0",16)
@@ -55,7 +70,9 @@ CooShell {
         targetSlot=i===selected ? -1 : i
     }
     function clearKeys() {
-        kLeft=kRight=kAimUp=kAimDown=kJump=kFire=kNextWep=kAction=false
+        kLeft=kRight=kAimUp=kAimDown=kJump=kFire=kNextWep=kAction=kFast=false
+        taps={}
+        endHold.stop()
     }
     function changeZoom(d) {
         zoom=Math.max(1,Math.min(3,zoom+d))
@@ -64,7 +81,8 @@ CooShell {
     onPausedChanged: if (!paused) { guide=false; forceActiveFocus() }
     onMyTurnChanged: { targetSlot=-1; manual=false }
     inputFn: function () {
-        if(root.networkDuel && (!root.activeNow || root.paused || root.fr?.waiting || root.rivalTurn))return {}
+        if(root.networkDuel && (!root.activeNow || root.paused || root.fr?.waiting || root.rivalTurn))return {fast:root.kFast}
+        if(root.finishing) return {done:true}
         if (root.targeting && root.dropX>=0) {
             const x=root.dropX // Hold until the simulation acknowledges the action.
             return { dropX:x, reverse:root.reverseDrop }
@@ -76,8 +94,9 @@ CooShell {
         root.pulse=!root.pulse && root.kNextWep
         if (root.pulse) root.kNextWep=false
         return {
-            left: root.kLeft, right: root.kRight, aimUp: root.kAimUp, aimDown: root.kAimDown,
-            jump: root.kJump, fire: (root.kFire || ((root.selected===7 || root.selected===8) && root.fr.tick<root.toolPressUntil)) && !cycling && root.selected!==5, nextWep: root.pulse, action: root.kAction
+            left: root.kLeft || root.tapped("left"), right: root.kRight || root.tapped("right"),
+            aimUp: root.turning("aimUp",root.kAimUp), aimDown: root.turning("aimDown",root.kAimDown), fast: root.kFast,
+            jump: root.kJump || root.tapped("jump"), fire: (root.kFire || root.tapped("fire") || ((root.selected===7 || root.selected===8) && root.fr.tick<root.toolPressUntil)) && !cycling && root.selected!==5, nextWep: root.pulse, action: root.kAction
         }
     }
     keyFn: function (e, down) { return root.key(e, down) }
@@ -91,7 +110,7 @@ CooShell {
     wonText: function (f) { return "Coo complete in " + f.seconds + " s" }
 
     prepareFn: function (info, done, fail) {
-        toolPressUntil=-1; smoke=[]; reloadTimer.stop(); prior=null; lastPeck=-20; waterLosses=0; splashView.stop(); terrainCanvas.applied=-1; root.reverseDrop=false; root.lvl = null; root.drawnCraters = -1; root.zoom = 1.0; root.manual=false; root.names=[]; root.clearKeys(); root.targetSlot=-1; root.pulse=false; root.guide=false; intro.restart()
+        toolPressUntil=-1; finishedTurn=-1; bangTick=-1000; smoke=[]; reloadTimer.stop(); prior=null; lastPeck=-20; waterLosses=0; splashView.stop(); terrainCanvas.applied=-1; root.reverseDrop=false; root.lvl = null; root.drawnCraters = -1; root.zoom = 1.0; root.manual=false; root.names=[]; root.clearKeys(); root.targetSlot=-1; root.pulse=false; root.guide=false; intro.restart()
         root.call("level", [info.gameId], function (raw) {
             const t = root.parse(raw)
             if (!t || !t.ok) { fail("No map: " + ((t && t.error) || "no answer")); return }
@@ -124,6 +143,8 @@ CooShell {
         }
         audioFrame(f)
         waterLosses=lost
+        const blast=f.blasts[f.blasts.length-1]
+        if(blast && blast[4]-blast[3]<4){ root.bang=Qt.point(blast[0],blast[1]); root.bangTick=f.tick }
         if (root.names.length===0 && f.pigeons) root.assignNames(f.pigeons)
         if (root.selected===root.targetSlot || !root.myTurn) root.targetSlot=-1
         if (!root.rivalTurn || worldLayer.tracking) {
@@ -148,6 +169,7 @@ CooShell {
     property int toolPressUntil:-1
     property bool kJump: false; property bool kFire: false
     property bool kNextWep: false; property bool kAction: false
+    property bool kFast: false
 
     readonly property var st: root.fr && root.fr.stats ? root.fr.stats : ({})
     readonly property int rw: root.lvl && root.lvl.w ? root.lvl.w : 448
@@ -315,11 +337,22 @@ CooShell {
         else if(f.pigeons.some((b,i)=>b.landedAt!==a.pigeons[i]?.landedAt)) cue("land")
     }
 
+    // Where the last thing blew up. The camera stays for what it did, unless the player wants to move.
+    property point bang
+    property int bangTick: -1000
+    readonly property bool aftermath: (fr?.tick||0)-bangTick<45 && st.phase!==0 &&
+        !(st.phase===4 && !rivalTurn && (kLeft || kRight || kJump))
+    // A bird sent flying is the better picture.
+    function thrown() { return fr.pigeons.find(b=>b.alive && b.knocked && !b.grounded && Math.abs(b.x-bang.x)<260) || bang }
+    // Look a little ahead of a shot, to where it is going.
+    function ahead(v,most) { return Math.max(-most,Math.min(most,(v||0)/256*9)) }
+
     function cameraFocusX() {
         const f = root.fr
         if (!f) return root.rw / 2
         const projs = f.projectiles || []
-        if (projs.length > 0) return projs[0].x
+        if (projs.length > 0) return projs[0].x+ahead(projs[0].vx,90)
+        if (aftermath) return thrown().x
         const ads = f.airdrops || []
         if (ads.length > 0) return ads[0].x
         const pgs = f.pigeons || []
@@ -332,7 +365,8 @@ CooShell {
         const f = root.fr
         if (!f) return root.rh / 2
         const projs = f.projectiles || []
-        if (projs.length > 0) return projs[0].y
+        if (projs.length > 0) return projs[0].y+ahead(projs[0].vy,50)
+        if (aftermath) return thrown().y-12
         const pgs = f.pigeons || []
         const ap = root.st.activePigeon
         if (ap !== undefined && ap >= 0 && ap < pgs.length && pgs[ap].alive) return pgs[ap].y - 12
@@ -340,7 +374,7 @@ CooShell {
     }
 
     onActiveFocusChanged: if (!activeFocus) {
-        kLeft = kRight = kAimUp = kAimDown = kJump = kFire = kNextWep = kAction = false
+        clearKeys()
     }
     function key(e, down) {
         const k = e.key
@@ -348,6 +382,7 @@ CooShell {
             if (k===Qt.Key_Escape || k===Qt.Key_P || k===Qt.Key_H) paused=false
             return true
         }
+        if(down && k===Qt.Key_Escape && targeting){ choose(0); return true }
         if(down && k===Qt.Key_Escape){ clearKeys(); guide=false; paused=true; return true }
         if(online.key(k,down)) return true
         if((targeting || targetSlot===5) && down && k===Qt.Key_R){ reverseDrop=!reverseDrop; return true }
@@ -356,14 +391,18 @@ CooShell {
         if(down && (k===Qt.Key_X || k===Qt.Key_B)) { choose(k===Qt.Key_X?9:10);return true }
         if(down && k===Qt.Key_0) {intro.stop(); manual=false; zoom=1; return true}
         if(down && k===Qt.Key_C) {manual=false; zoom=1.72; return true}
-        if (k === Qt.Key_Left || k === Qt.Key_A) root.kLeft = down
-        else if (k === Qt.Key_Right || k === Qt.Key_D) root.kRight = down
-        else if (k === Qt.Key_Up || k === Qt.Key_W) root.kAimUp = down
-        else if (k === Qt.Key_Down || k === Qt.Key_S) root.kAimDown = down
-        else if (k === Qt.Key_Z || k === Qt.Key_Return || k === Qt.Key_Enter) root.kJump = down
+        if (k===Qt.Key_E) { finishKey(down); return true }
+        if (k === Qt.Key_Left || k === Qt.Key_A) { if(down) press("left"); root.kLeft = down }
+        else if (k === Qt.Key_Right || k === Qt.Key_D) { if(down) press("right"); root.kRight = down }
+        else if (k === Qt.Key_Up || k === Qt.Key_W) { if(down) press("aimUp"); root.kAimUp = down }
+        else if (k === Qt.Key_Down || k === Qt.Key_S) { if(down) press("aimDown"); root.kAimDown = down }
+        else if (k === Qt.Key_Z || k === Qt.Key_Return || k === Qt.Key_Enter) { if(down) press("jump"); root.kJump = down }
         else if (k === Qt.Key_Space) {
-            root.kFire=down
-            if(down && (selected===7 || selected===8)) toolPressUntil=(fr?.tick||0)+3
+            // Held while only watching, it winds forward; a new press is needed to charge a shot.
+            root.kFire=down && myTurn
+            root.kFast=down && !myTurn
+            if(kFire) press("fire")
+            if(kFire && (selected===7 || selected===8)) toolPressUntil=(fr?.tick||0)+3
         }
         else if (k === Qt.Key_Tab || k === Qt.Key_Q) { if(down && myTurn && !st.charging) { targetSlot=-1; kNextWep=true } }
         else if (k === Qt.Key_F || k === Qt.Key_Shift) root.kAction = down
@@ -597,12 +636,22 @@ CooShell {
             readonly property bool widen: rival && !tracking && (
                 Math.abs(root.cameraFocusX()-root.lastX)*screenBox.baseK*root.zoom > screenBox.width*.41 ||
                 Math.abs(root.cameraFocusY()-root.lastY)*screenBox.baseK*root.zoom > screenBox.height*.37)
-            property real followX: rival && !tracking ? root.lastX : root.cameraFocusX()
-            property real followY: rival && !tracking ? root.lastY : root.cameraFocusY()
-            Behavior on followX { SmoothedAnimation { velocity: 1150; duration: 200 } }
-            Behavior on followY { SmoothedAnimation { velocity: 900; duration: 200 } }
+            readonly property real focusX: rival && !tracking ? root.lastX : root.cameraFocusX()
+            readonly property real focusY: rival && !tracking ? root.lastY : root.cameraFocusY()
+            property real followX: root.rw/2
+            property real followY: root.rh/2
+            // Closes in on its target a bit in every drawn frame: quick off the mark, soft at the end.
+            FrameAnimation {
+                running: root.screen==="play" && !root.paused && root.activeNow
+                onTriggered: {
+                    const part=1-Math.exp(-Math.min(.1,frameTime)*(worldLayer.tracking?14:10))
+                    const dx=worldLayer.focusX-worldLayer.followX, dy=worldLayer.focusY-worldLayer.followY
+                    worldLayer.followX=Math.abs(dx)<.05 ? worldLayer.focusX : worldLayer.followX+dx*part
+                    worldLayer.followY=Math.abs(dy)<.05 ? worldLayer.focusY : worldLayer.followY+dy*part
+                }
+            }
             scale: screenBox.baseK * (splashView.running || widen && !root.manual ? 1 : root.zoom)
-            Behavior on scale { NumberAnimation { duration: 360; easing.type: Easing.OutCubic } }
+            Behavior on scale { enabled: root.screen==="play"; NumberAnimation { duration: 360; easing.type: Easing.OutCubic } }
             transformOrigin: Item.TopLeft
             function offset(size,span,focus) {
                 return span<=size ? (size-span)/2 : Math.max(size-span,Math.min(0,size/2-focus*scale))
@@ -667,11 +716,15 @@ CooShell {
             // Move small scene items without redrawing the battlefield.
             Item {
                 id:aimMark
-                readonly property var bird:root.fr?.pigeons?.[root.st.activePigeon]
-                readonly property real rad:(bird?.aim||0)*Math.PI/180
+                readonly property int slot:root.st.activePigeon ?? -1
+                readonly property var bird:root.fr?.pigeons?.[slot]
+                readonly property Item drawn:flock.count>slot ? flock.itemAt(slot) : null
+                property real aim:bird?.aim||0
+                Behavior on aim { NumberAnimation {duration:36} }
+                readonly property real rad:aim*Math.PI/180
                 visible:!!bird?.alive && root.st.phase===0 && ![4,5,9].includes(root.selected)
-                x:bird?.x||0
-                y:(bird?.y||0)-9
+                x:(drawn?.x||0)+16
+                y:(drawn?.y||0)+root.pigeonSpriteSize*244/256-9
                 Rectangle {
                     visible:root.st.hookX>=0
                     readonly property real dx:(root.st.hookX||0)-aimMark.x
@@ -734,8 +787,9 @@ CooShell {
 
             // Pigeons (256x256 sprites anchored at groundAnchor [128, 244])
             Repeater {
+                id: flock
                 model: root.fr && root.fr.pigeons ? root.fr.pigeons.length : 0
-                Item {
+                Glide {
                     readonly property var entry: root.fr?.pigeons?.[index] || ({x:0,y:0,dir:1})
                     id:birdDelegate
                     property real fallOffset:0
@@ -769,8 +823,9 @@ CooShell {
                         }
                     }
                     visible: (entry.alive && !entry.inRocket) || fallOut.running || floatUp.running
-                    x: entry.x - root.pigeonSpriteSize * 0.5
-                    y: entry.y + fallOffset - root.pigeonSpriteSize * (244.0 / 256.0)
+                    still: root.paused
+                    goal: Qt.point(entry.x - root.pigeonSpriteSize * 0.5, entry.y - root.pigeonSpriteSize * (244.0 / 256.0))
+                    transform: Translate { y: birdDelegate.fallOffset }
                     width: root.pigeonSpriteSize
                     height: root.pigeonSpriteSize
 
@@ -815,17 +870,17 @@ CooShell {
                     width:3+age*0.68; height:width; radius:width/2
                     x:(puff?.x||0)-radius
                     y:(puff?.y||0)-radius-age*0.45
+                    visible:age>0 // the shot itself is drawn one step behind
                     color:"#e7e6df";opacity:Math.max(0,0.32-age*0.032)
                 }
             }
             Repeater {
                 model:root.fr?.projectiles?.length || 0
-                Item {
+                Glide {
                     readonly property var shot:root.fr?.projectiles?.[index]
                     visible:!!shot && shot.wep!==6
-                    x:shot?.x||0; y:shot?.y||0
-                    Behavior on x {enabled:!!shot && shot.age>1 && !root.paused; NumberAnimation {duration:26}}
-                    Behavior on y {enabled:!!shot && shot.age>1 && !root.paused; NumberAnimation {duration:26}}
+                    still:root.paused; age:shot?.age||0
+                    goal:Qt.point(shot?.x||0,shot?.y||0)
                     readonly property bool dropping:shot?.wep===0 || shot?.wep===5 || shot?.wep===10
                     Image {
                         id: thrown
@@ -865,24 +920,27 @@ CooShell {
             // Kamikaze rocket_flight sprites
             Repeater {
                 model: root.fr && root.fr.projectiles ? root.fr.projectiles.length : 0
-                Loader {
+                Glide {
                     id: rider
                     readonly property var entry: root.fr?.projectiles?.[index] || ({x:0,y:0})
-                    active:entry.wep===6
-                    x:entry.x; y:entry.y
+                    still:root.paused; age:entry.age||0
+                    goal:Qt.point(entry.x,entry.y)
                     rotation:Math.atan2(entry.vy||0,Math.abs(entry.vx)||1)*180/Math.PI*(entry.vx<0?-1:1)
                     transform:Scale { xScale:entry.vx<0?-1:1 }
-                    sourceComponent: RocketBird { size:root.pigeonSpriteSize; dark:rider.entry.team===1; tick:root.frameNo }
+                    Loader {
+                        active:rider.entry.wep===6
+                        sourceComponent: RocketBird { size:root.pigeonSpriteSize; dark:rider.entry.team===1; tick:root.frameNo }
+                    }
                 }
             }
 
             // The Airdrop flying squadron (5 flapping pigeons in formation)
             Repeater {
                 model: root.fr && root.fr.airdrops ? root.fr.airdrops.length : 0
-                Item {
+                Glide {
                     readonly property var entry: root.fr?.airdrops?.[index] || ({x:0,y:0,dir:1})
-                    x: entry.x
-                    y: entry.y
+                    still: root.paused
+                    goal: Qt.point(entry.x,entry.y)
                     Repeater {
                         model: 5
                         FlockBird {

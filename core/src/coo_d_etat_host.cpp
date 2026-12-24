@@ -1,6 +1,8 @@
 #include "coo_d_etat_host.h"
 #include "coo_d_etat.h"
 #include "duel.h"
+#include "tempo.h"
+#include <atomic>
 #include <thread>
 
 using nlohmann::json;
@@ -31,6 +33,7 @@ static bool applySetup(json& p,const json& setup){
 
 // Keep custom practice sessions separate from the host that owns claims and scores.
 static void attachLevel(gk::Host* h);
+static void attachViewer(gk::HostConfig& c);
 static json levelData(const CooDEtatGame& g){
     json hm = json::array();
     for (uint16_t y : g.initialHeightmap()) hm.push_back(y);
@@ -101,6 +104,7 @@ std::string MatchHost::newGame(const std::string& options) {
            !applySetup(local.defaultParams,opts["setup"]))
             return R"({"ok":false,"error":"Invalid practice settings"})";
         local.envPrefix="COO_LOCAL_PRACTICE";
+        attachViewer(local);
         auto next=std::make_shared<gk::Host>(std::move(local));
         attachLevel(next.get());
         auto result=next->newGame(R"({"practice":true})");
@@ -137,6 +141,42 @@ std::string MatchHost::call(const std::string& method,const std::vector<std::str
     return gk::Host::call(method,args);
 }
 
+// The viewer's side of a match: its keys as the rules' input, and how fast a match against the computer
+// is played back. One per host, as the session's own loop asks for the pace.
+static void attachViewer(gk::HostConfig& c) {
+    struct Viewer { std::atomic<bool> fast{false}, done{false}, hold{false}; int skipped=-1; Tempo tempo; };
+    auto viewer=std::make_shared<Viewer>();
+    c.pace=[viewer](const gk::Game& gg,int input){
+        const auto& g=static_cast<const CooDEtatGame&>(gg);
+        if(viewer->hold) return 0.0;
+        if(g.tick()==0){ viewer->tempo=Tempo(); viewer->skipped=-1; }
+        const bool watching=g.activeTeam()!=0;
+        if(viewer->done && !watching && Tempo::mayFinish(g)) viewer->skipped=g.turnsPlayed();
+        if(viewer->skipped==g.turnsPlayed() && Tempo::acting(g)) return double(Tempo::kDone);
+        return double(viewer->tempo.ticks(g,input,watching,viewer->fast));
+    };
+    c.input = [viewer](const json& in) {
+        if (!in.is_object() || in.empty()) return -1;
+        auto on = [&](const char* k) { return in.contains(k) && in[k].is_boolean() && in[k].get<bool>(); };
+        viewer->fast=on("fast");
+        viewer->done=on("done");
+        viewer->hold=on("hold");
+        if(on("done")) return 0;
+        if(in.contains("slot") && in["slot"].is_number_integer()){
+            auto slot=in["slot"].get<int64_t>();
+            if(slot>=0 && slot<static_cast<int>(Weapon::Count)) return kDropBase+2*kW+int(slot);
+        }
+        if (in.contains("dropX") && in["dropX"].is_number_integer()) {
+            auto x=in["dropX"].get<int64_t>();
+            if (x>=0 && x<kW) return dropInput(int(x),on("reverse"));
+        }
+        return (on("left") ? kInLeft : 0) | (on("right") ? kInRight : 0)
+             | (on("aimUp") ? kInAimUp : 0) | (on("aimDown") ? kInAimDown : 0)
+             | (on("jump") ? kInJump : 0) | (on("fire") ? kInFire : 0)
+             | (on("nextWep") ? kInNextWep : 0) | (on("action") ? kInAction : 0);
+    };
+}
+
 std::unique_ptr<MatchHost> makeHost(
     std::function<std::string()> dataDir,
     std::function<std::unique_ptr<gk::ScoreTransport>()> transport,
@@ -152,22 +192,7 @@ std::unique_ptr<MatchHost> makeHost(
     c.envPrefix = "COO_D_ETAT";
     c.defaultParams = Params().toJson();
 
-    c.input = [](const json& in) {
-        if (!in.is_object() || in.empty()) return -1;
-        auto on = [&](const char* k) { return in.contains(k) && in[k].is_boolean() && in[k].get<bool>(); };
-        if(in.contains("slot") && in["slot"].is_number_integer()){
-            auto slot=in["slot"].get<int64_t>();
-            if(slot>=0 && slot<static_cast<int>(Weapon::Count)) return kDropBase+2*kW+int(slot);
-        }
-        if (in.contains("dropX") && in["dropX"].is_number_integer()) {
-            auto x=in["dropX"].get<int64_t>();
-            if (x>=0 && x<kW) return dropInput(int(x),on("reverse"));
-        }
-        return (on("left") ? kInLeft : 0) | (on("right") ? kInRight : 0)
-             | (on("aimUp") ? kInAimUp : 0) | (on("aimDown") ? kInAimDown : 0)
-             | (on("jump") ? kInJump : 0) | (on("fire") ? kInFire : 0)
-             | (on("nextWep") ? kInNextWep : 0) | (on("action") ? kInAction : 0);
-    };
+    attachViewer(c);
 
     c.picture = [](const gk::Game& gg, json& out) {
         const auto& g = static_cast<const CooDEtatGame&>(gg);
@@ -263,6 +288,14 @@ std::unique_ptr<MatchHost> makeHost(
                            {"ammo", {{"clusterAmmo", left(Weapon::Cluster)}, {"mineAmmo", left(Weapon::Mine)}, {"airdropAmmo", left(Weapon::Airdrop)},
                                      {"kamikazeAmmo", left(Weapon::Kamikaze)}, {"fowlitzerAmmo", left(Weapon::Fowlitzer)}}}};
         }
+    };
+
+    // The view asks once per drawn frame. A tick it has already seen needs no new picture.
+    c.pictureView = [picture = c.picture](const gk::Game& gg, const json& in, json& out) {
+        const auto& g = static_cast<const CooDEtatGame&>(gg);
+        if (in.is_object() && in.contains("seen") && in["seen"].is_number_integer() && in["seen"].get<int64_t>() == g.tick() &&
+            !g.over() && g.phase() != Phase::VictoryDigest) { out["same"] = true; return; }
+        picture(g, out);
     };
 
     auto host = std::make_unique<MatchHost>(c, std::move(mpNet), std::move(mpOutcome));
