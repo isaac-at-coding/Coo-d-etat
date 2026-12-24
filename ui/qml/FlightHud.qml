@@ -174,6 +174,9 @@ Item {
             required property int index
             readonly property bool current: index===hud.s.activePigeon
             visible: modelData.show
+            // Aiming steeply, the crosshair is behind the own name.
+            opacity: current && game.myTurn && Math.abs(Math.sin((game.fr?.pigeons?.[index]?.aim||0)*Math.PI/180))>.7 ? .3 : 1
+            Behavior on opacity { NumberAnimation {duration:120} }
             x:modelData.x; y:modelData.y
             width:modelData.w; height:18; radius:9
             color: modelData.team===0 ? "#09657c":"#914729"
@@ -207,6 +210,7 @@ Item {
         height: 36; width: 36; radius: 18
         color: area.containsMouse? "#275379":hud.navy
         border.color: "#90ffffff"
+        property alias down: area.pressed
         Text { anchors.centerIn: parent; color:"white"; text:chip.label; font.bold:true; font.pixelSize:chip.label==="SFX"?12:18 }
         MouseArea {
             id:area; anchors.fill:parent; hoverEnabled:true
@@ -311,7 +315,7 @@ Item {
             width: selection.implicitWidth+20; height:23; radius:11; color:hud.navy
             Text {
                 id:selection; anchors.centerIn:parent; color:"white";font.bold:true;font.pixelSize:11
-                text:hud.s.phase===4?"MOVE OR FLAP":hud.s.secondShot?"SHOTGUN   •   One shot left":game.selected===4 && hud.s.planted?"MINE PLANTED   •   Choose another item":game.selected===9?"WING SLAP   •   Face a nearby bird and press Space":game.selected===10?"FOWLITZER   •   Fires backwards":game.selected===7?(hud.s.hookX>=0?"HOOK   •   A/D swing   W/S reel   Space release":"HOOK   •   Aim at terrain and press Space"):game.selected===8?"PECK   •   Hold Space   •   "+(hud.s.peckLeft||0)+" left":game.weapons[game.selected].name+([1,3].includes(game.selected)?"    "+hud.s.fuseSec+"s":"")
+                text:game.finishHeld?"HOLD TO END THE TURN":!game.mayFinish && !game.myTurn && !hud.s.charging && hud.s.phase!==3 && hud.s.turns<4?(game.kFast?"FAST-FORWARD":"Hold Space to fast-forward"):hud.s.phase===4?"MOVE OR FLAP"+(game.mayFinish?"   •   E ends the turn":""):hud.s.secondShot?"SHOTGUN   •   One shot left":game.selected===4 && hud.s.planted?"MINE PLANTED   •   Choose another item":game.selected===9?"WING SLAP   •   Face a nearby bird and press Space":game.selected===10?"FOWLITZER   •   Fires backwards":game.selected===7?(hud.s.hookX>=0?"HOOK   •   A/D swing   W/S reel   Space release":"HOOK   •   Aim at terrain and press Space"):game.selected===8?"PECK   •   Hold Space   •   "+(hud.s.peckLeft||0)+" left":game.weapons[game.selected].name+([1,3].includes(game.selected)?"    "+hud.s.fuseSec+"s":"")
             }
         }
     }
@@ -319,6 +323,21 @@ Item {
         visible:hud.live; label:"?"; hint:"Quick guide (H)"
         anchors.right:parent.right; anchors.bottom:parent.bottom; anchors.margins:18
         onTapped:{game.guide=true;game.paused=true}
+    }
+    // What time does next: the own turn can be ended, everything else wound forward.
+    ControlChip {
+        id: clock
+        visible:hud.live && !game.fr?.waiting && !hud.s.charging && hud.s.phase!==3
+        anchors.right:parent.right; anchors.bottom:parent.bottom; anchors.rightMargin:18; anchors.bottomMargin:62
+        label:game.mayFinish?"E":"»"
+        hint:game.mayFinish?"End turn (hold E)":"Fast-forward (hold Space)"
+        border.color:game.kFast && !game.mayFinish?hud.gold:"#90ffffff"
+        onDownChanged:{ if(game.mayFinish || !down) game.finishKey(down); game.kFast=down && !game.mayFinish }
+        Rectangle {
+            anchors.centerIn:parent; z:-1; radius:width/2; height:width
+            width:game.finishHeld?52:36; color:hud.gold
+            Behavior on width { NumberAnimation {duration:game.finishHeld?600:90} }
+        }
     }
     Rectangle {
         visible:game.paused && hud.live; anchors.fill:parent; color:"#88102742"
@@ -332,7 +351,7 @@ Item {
                 Text {text:game.guide?"Quick guide":game.networkDuel?"Online match":"Paused";font.pixelSize:25;font.bold:true;color:"#fff6d9"}
                 Text {visible:game.networkDuel;text:"The turn timer keeps running online.";color:hud.gold;font.pixelSize:15}
                 Repeater {
-                    model:game.guide?["Walk|A / D   or   ← / →","Aim|W / S   or   ↑ / ↓","Flap|Z   or   Enter","Choose item|1–9   or   click","Cycle   /   fuse|Q   /   F","Charge and release|Space","Hook|8   •   Space attach / release","Reel   /   swing|W S   /   A D","Peck|9   •   hold Space","Wing Slap|X   •   Space","Fowlitzer|B   •   crate only, fires backwards","Mine|5   •   one per turn","Pan   /   zoom|Drag   /   scroll","Overview   /   follow|0   /   C","Pause menu|P   /   Esc"]:[]
+                    model:game.guide?["Walk|A / D   or   ← / →","Aim|W / S   or   ↑ / ↓","Flap|Z   or   Enter","Choose item|1–9   or   click","Cycle   /   fuse|Q   /   F","Charge and release|Space","Fast-forward   •   while watching|hold Space","End turn|hold E   •   tap in retreat","Hook|8   •   Space attach / release","Reel   /   swing|W S   /   A D","Peck|9   •   hold Space","Wing Slap|X   •   Space","Fowlitzer|B   •   crate only, fires backwards","Mine|5   •   one per turn","Pan   /   zoom|Drag   /   scroll","Overview   /   follow|0   /   C","Pause menu|P   /   Esc"]:[]
                     Item {
                         required property string modelData
                         width:sheet.width; height:16

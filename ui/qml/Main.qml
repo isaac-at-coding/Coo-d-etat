@@ -13,7 +13,7 @@ CooShell {
     coreName: "coo_d_etat_core"
     title: "Coo d'État"
     blurb: "Turn-based 2D pigeon artillery across destructible Islands, Canyons, and City skylines generated from the game seed. Account for gradual wind, flap-jump across ledges, dodge mines, and wipe out the rival flock."
-    help: "←→/AD walk · ↑↓/WS aim · Z/Enter flap-jump (2x) · Space fire/charge · 1–9 select · X slap · B Fowlitzer · Q cycle · H guide · F fuse · +/- zoom · P pause"
+    help: "←→/AD walk · ↑↓/WS aim · Z/Enter flap-jump (2x) · Space fire/charge · 1–9 select · X slap · B Fowlitzer · Q cycle · E end turn · Space while watching: fast-forward · H guide · F fuse · +/- zoom · P pause"
     panelWidth: 260
 
     property real lastX: rw/2
@@ -38,6 +38,21 @@ CooShell {
     readonly property bool rivalTurn: screen==="play" && !localDuel && st.activeTeam!==side
     readonly property bool myTurn: screen==="play" && !fr?.waiting && st.phase===0 && (localDuel || st.activeTeam===side)
     serialInput: localDuel || networkDuel || targetSlot>=0 || pulse
+    // The rest of the own turn can be given up: the retreat with a tap of E, a turn still open by holding it.
+    readonly property bool mayFinish: screen==="play" && !fr?.waiting && !st.charging && (st.phase===0 || st.phase===4) && (localDuel || st.activeTeam===side)
+    property int finishedTurn: -1
+    readonly property bool finishing: mayFinish && finishedTurn===st.turns
+    readonly property bool finishHeld: endHold.running
+    Timer { id: endHold; interval: 600; onTriggered: root.finish() }
+    function finish() { if (mayFinish) finishedTurn=st.turns }
+    function finishKey(down) {
+        if(!down) endHold.stop()
+        else if(st.phase===4) finish()
+        else if(mayFinish) endHold.restart()
+    }
+    onMayFinishChanged: if(!mayFinish) endHold.stop()
+    // Aiming goes one step per tap, and turns on if the key stays down.
+    function turning(name,down) { return tapped(name) || (down && Date.now()-(taps[name]?.since||0)>150) }
     function assignNames(birds) {
         const pools = [["Marie Antoinest", "Mikhail Gorbachirp", "Cleoflapper", "Liz Crust", "Cooligula", "Richard the Bird", "King Breadward", "Margaret Hatcher", "Boris Swanson", "King Owl-fonso", "Mitch McCawnell", "Nancy Peloafsi", "Cluck Schumer", "Ted Coos", "Gavin Coosom", "Scott Pheasant", "Emperor Birdinand", "John Flock"], ["Oliver Crumbwell", "Fidel Castcrow", "Joseph Starling", "Genghis Crumb", "Nayib Beak-ele", "Michael Coolins", "Captain Cawvalho", "Teddy Roostevelt", "Guy Hawkes", "Martin Coother", "Birdie Sanders", "Hal Wingey", "Julian Aswange", "Eric Coos", "Nick Szacrow", "Edward Crowden", "Heron Swartz"]]
         let seed=parseInt(info?.nameSeed||"0",16)
@@ -54,7 +69,9 @@ CooShell {
         targetSlot=i===selected ? -1 : i
     }
     function clearKeys() {
-        kLeft=kRight=kAimUp=kAimDown=kJump=kFire=kNextWep=kAction=false
+        kLeft=kRight=kAimUp=kAimDown=kJump=kFire=kNextWep=kAction=kFast=false
+        taps={}
+        endHold.stop()
     }
     function changeZoom(d) {
         zoom=Math.max(1,Math.min(3,zoom+d))
@@ -63,7 +80,8 @@ CooShell {
     onPausedChanged: if (!paused) { guide=false; forceActiveFocus() }
     onMyTurnChanged: { targetSlot=-1; manual=false }
     inputFn: function () {
-        if(root.networkDuel && (!root.activeNow || root.paused || root.fr?.waiting || root.rivalTurn))return {}
+        if(root.networkDuel && (!root.activeNow || root.paused || root.fr?.waiting || root.rivalTurn))return {fast:root.kFast}
+        if(root.finishing) return {done:true}
         if (root.targeting && root.dropX>=0) {
             const x=root.dropX // Hold until the simulation acknowledges the action.
             return { dropX:x, reverse:root.reverseDrop }
@@ -73,8 +91,9 @@ CooShell {
         root.pulse=!root.pulse && root.kNextWep
         if (root.pulse) root.kNextWep=false
         return {
-            left: root.kLeft, right: root.kRight, aimUp: root.kAimUp, aimDown: root.kAimDown,
-            jump: root.kJump, fire: (root.kFire || ((root.selected===7 || root.selected===8) && root.fr.tick<root.toolPressUntil)) && !cycling && root.selected!==5, nextWep: root.pulse, action: root.kAction
+            left: root.kLeft || root.tapped("left"), right: root.kRight || root.tapped("right"),
+            aimUp: root.turning("aimUp",root.kAimUp), aimDown: root.turning("aimDown",root.kAimDown), fast: root.kFast,
+            jump: root.kJump || root.tapped("jump"), fire: (root.kFire || root.tapped("fire") || ((root.selected===7 || root.selected===8) && root.fr.tick<root.toolPressUntil)) && !cycling && root.selected!==5, nextWep: root.pulse, action: root.kAction
         }
     }
     keyFn: function (e, down) { return root.key(e, down) }
@@ -88,7 +107,7 @@ CooShell {
     wonText: function (f) { return "Coo complete in " + f.seconds + " s" }
 
     prepareFn: function (info, done, fail) {
-        toolPressUntil=-1; smoke=[]; reloadTimer.stop(); prior=null; lastPeck=-20; waterLosses=0; splashView.stop(); terrainCanvas.applied=-1; root.reverseDrop=false; root.lvl = null; root.drawnCraters = -1; root.zoom = 1.0; root.manual=false; root.names=[]; root.clearKeys(); root.targetSlot=-1; root.pulse=false; root.guide=false; intro.restart()
+        toolPressUntil=-1; finishedTurn=-1; smoke=[]; reloadTimer.stop(); prior=null; lastPeck=-20; waterLosses=0; splashView.stop(); terrainCanvas.applied=-1; root.reverseDrop=false; root.lvl = null; root.drawnCraters = -1; root.zoom = 1.0; root.manual=false; root.names=[]; root.clearKeys(); root.targetSlot=-1; root.pulse=false; root.guide=false; intro.restart()
         root.call("level", [info.gameId], function (raw) {
             const t = root.parse(raw)
             if (!t || !t.ok) { fail("No map: " + ((t && t.error) || "no answer")); return }
@@ -145,6 +164,7 @@ CooShell {
     property int toolPressUntil:-1
     property bool kJump: false; property bool kFire: false
     property bool kNextWep: false; property bool kAction: false
+    property bool kFast: false
 
     readonly property var st: root.fr && root.fr.stats ? root.fr.stats : ({})
     readonly property int rw: root.lvl && root.lvl.w ? root.lvl.w : 448
@@ -337,7 +357,7 @@ CooShell {
     }
 
     onActiveFocusChanged: if (!activeFocus) {
-        kLeft = kRight = kAimUp = kAimDown = kJump = kFire = kNextWep = kAction = false
+        clearKeys()
     }
     function key(e, down) {
         const k = e.key
@@ -353,14 +373,18 @@ CooShell {
         if(down && (k===Qt.Key_X || k===Qt.Key_B)) { choose(k===Qt.Key_X?9:10);return true }
         if(down && k===Qt.Key_0) {intro.stop(); manual=false; zoom=1; return true}
         if(down && k===Qt.Key_C) {manual=false; zoom=1.72; return true}
-        if (k === Qt.Key_Left || k === Qt.Key_A) root.kLeft = down
-        else if (k === Qt.Key_Right || k === Qt.Key_D) root.kRight = down
-        else if (k === Qt.Key_Up || k === Qt.Key_W) root.kAimUp = down
-        else if (k === Qt.Key_Down || k === Qt.Key_S) root.kAimDown = down
-        else if (k === Qt.Key_Z || k === Qt.Key_Return || k === Qt.Key_Enter) root.kJump = down
+        if (k===Qt.Key_E) { finishKey(down); return true }
+        if (k === Qt.Key_Left || k === Qt.Key_A) { if(down) press("left"); root.kLeft = down }
+        else if (k === Qt.Key_Right || k === Qt.Key_D) { if(down) press("right"); root.kRight = down }
+        else if (k === Qt.Key_Up || k === Qt.Key_W) { if(down) press("aimUp"); root.kAimUp = down }
+        else if (k === Qt.Key_Down || k === Qt.Key_S) { if(down) press("aimDown"); root.kAimDown = down }
+        else if (k === Qt.Key_Z || k === Qt.Key_Return || k === Qt.Key_Enter) { if(down) press("jump"); root.kJump = down }
         else if (k === Qt.Key_Space) {
-            root.kFire=down
-            if(down && (selected===7 || selected===8)) toolPressUntil=(fr?.tick||0)+3
+            // Held while only watching, it winds forward; a new press is needed to charge a shot.
+            root.kFire=down && myTurn
+            root.kFast=down && !myTurn
+            if(kFire) press("fire")
+            if(kFire && (selected===7 || selected===8)) toolPressUntil=(fr?.tick||0)+3
         }
         else if (k === Qt.Key_Tab || k === Qt.Key_Q) { if(down && myTurn && !st.charging) { targetSlot=-1; kNextWep=true } }
         else if (k === Qt.Key_F || k === Qt.Key_Shift) root.kAction = down
