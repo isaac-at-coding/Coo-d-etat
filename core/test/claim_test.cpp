@@ -51,14 +51,20 @@ int main(){
     auto lookup=[&](uint64_t id,Beacon& b,std::string&,bool& unavailable){
         unavailable=false;b=beacon;return id==beacon.id;
     };
+    int64_t now=beacon.tsMs+played.ticks*1000/coo_d_etat::kTickHz+5000;
     auto check=[&](const std::vector<unsigned char>& bytes){
         json req={{"auth_type",kAuthType},{"domain","logos-test"},{"action_hex",toHex(action,32)},{"payload_hex",toHex(bytes.data(),bytes.size())}};
-        return verifyClaim(req,cfg,[&](const Allowed&){return nativeVerifier(sp);},lookup,
-                           beacon.tsMs+played.ticks*1000/coo_d_etat::kTickHz+5000);
+        return verifyClaim(req,cfg,[&](const Allowed&){return nativeVerifier(sp);},lookup,now);
     };
     auto ok=check(sig);
     assert(ok.value("ok",false) && ok.value("nullifier","")==seed);
     assert(check(sig).value("nullifier","")==seed);
+    // A match played faster than its ticks: refused until it is as old as they are.
+    assert(claimWaitMs(beacon,played.ticks,coo_d_etat::kTickHz,now)<=0);
+    now-=60000;
+    assert(!check(sig).value("ok",true));
+    assert(claimWaitMs(beacon,played.ticks,coo_d_etat::kTickHz,now)==60000);
+    now+=60000;
     auto changed=sig; changed.back()^=1;
     assert(!check(changed).value("ok",true));
     action[0]^=1;

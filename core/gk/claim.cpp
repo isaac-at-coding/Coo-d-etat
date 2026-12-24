@@ -148,6 +148,10 @@ Verifier nativeVerifier(const Spec& spec) {
     };
 }
 
+int64_t claimWaitMs(const Beacon& b, int64_t ticks, int tickHz, int64_t nowMs) {
+    return b.tsMs + ticks * 1000 / std::max(1, tickHz) + 5000 - nowMs;
+}
+
 json verifyClaim(const json& req, const GifterConfig& cfg, const std::function<Verifier(const Allowed&)>& verifierFor,
                  const BeaconLookup& lookup, int64_t nowMs) {
     if (!req.is_object() || !req.contains("auth_type") || !req["auth_type"].is_string() || !req.contains("domain")

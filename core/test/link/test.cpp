@@ -155,7 +155,8 @@ sim::Conditions rough(int latency, int jitter, double loss, double twice) {
     return c;
 }
 
-void agreement() {
+// hurry: both players use the keys that end a turn and wind forward, all the time.
+void agreement(bool hurry) {
     int over = 0, same = 0, n = 0; std::string trouble;
     int64_t most = 0; double perTurn = 0;
     for (auto c : {rough(50, 50, 0, 0), rough(400, 4600, 0, .3), rough(300, 3000, .3, .3), rough(0, 0, 1, 0)})
@@ -164,13 +165,17 @@ void agreement() {
             auto r = sim::playMatch(c, seed, {{"pvp", true}, {"playerPigeons", 2}, {"enemyPigeons", 2}, {"env", (int)seed - 1}}, 0
 #ifdef COO_TUNE
                 , [](Duel& d) { COO_TUNE(d, ""); }
+#else
+                , {}
 #endif
+                , {}, hurry
             );
             n++; over += r.over; same += r.hash[0] == r.hash[1] && r.winner[0] == r.winner[1]; trouble += r.trouble;
             most = std::max(most, r.worst10min); perTurn = std::max(perTurn, (double)(r.messages[0] + r.messages[1]) / r.turns);
         }
-    check(over == n && same == n && trouble.empty(), std::to_string(n) + " matches over good, slow, lossy and Store-only links end the same on both sides " + trouble);
-    check(most <= 60 && perTurn < 4, "at most " + std::to_string(most) + " messages in ten minutes per player, " + std::to_string(perTurn).substr(0, 4) + " a turn");
+    check(over == n && same == n && trouble.empty(), std::to_string(n) + (hurry ? " hurried" : "") + " matches over good, slow, lossy and Store-only links end the same on both sides " + trouble);
+    // Hurried turns are as many messages, but at 30 % loss more of them have to go out twice in a short match.
+    check(most <= 60 && perTurn < (hurry ? 4.5 : 4), "at most " + std::to_string(most) + " messages in ten minutes per player, " + std::to_string(perTurn).substr(0, 4) + " a turn");
 }
 
 void strangers() {
@@ -406,7 +411,8 @@ void parts() {
 
 int main() {
     parts();
-    agreement();
+    agreement(false);
+    agreement(true);
     strangers();
     cheats();
     crookedHost();

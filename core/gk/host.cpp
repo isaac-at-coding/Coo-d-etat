@@ -118,6 +118,9 @@ std::string Host::claim(const std::string& gameId) {
     const json st = s->status();
     if (!st.value("won", false) || st["check"].value("state", std::string()) != "done" || !st["check"]["result"].value("ok", false))
         return err("the game is not a checked win");
+    // With a clock that runs faster than the tick rate, the game may not be old enough to claim yet.
+    const int64_t early = claimWaitMs(s->beacon(), st.value("tick", (int64_t)0), s->limits().tickHz, wallMs());
+    if (early > 0) return json{{"ok", true}, {"state", "early"}, {"waitMs", early}}.dump();
     std::lock_guard<std::mutex> l(claimMu_);
     auto& c = claims_[gameId];
     if (!c) c = cfg_.claimer();
