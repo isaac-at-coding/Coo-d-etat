@@ -112,9 +112,14 @@ int main() {
     const auto t3 = Clock::now();
     while (msSince(t3) < 12000 && y["over"] != true) { deliver(); y = json::parse(guest->frame(other, "{}")); nap(5); }
     check(y["over"] == true && y["won"] == true, "a goodbye gets out while the next match is on");
+    // The module goes while a goodbye is still on its way out.
+    static_cast<MatchHost&>(*guest).newGame(json{{"practice", true}, {"duel", "join"}, {"invite", invite}}.dump());
+    for (int i = 0; i < 20; i++) { deliver(); nap(5); }
+    const auto t5 = Clock::now();
     host.reset();
     guest.reset();
-    check(duel::Busy::wait(12000) && a.gone == 2 && b.gone == 2, "nothing is left running");
+    check(msSince(t5) < 200, "unloading takes " + std::to_string((int)msSince(t5)) + " ms while a send takes 2 s");
+    check(duel::Busy::wait(12000) && a.gone == 2 && b.gone == 3, "nothing is left running");
     printf(fails ? "%d FAILED\n" : "threads: ok\n", fails);
     return fails ? 1 : 0;
 }

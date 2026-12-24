@@ -10,6 +10,7 @@
 #include "game.h"
 #include "record.h"
 #include "mp.h"
+#include <dlfcn.h>
 #include <sodium.h>
 #include <algorithm>
 #include <array>
@@ -31,7 +32,16 @@ constexpr size_t kSealBytes = crypto_secretbox_NONCEBYTES + crypto_secretbox_MAC
 constexpr size_t kMaxKept = 1200;      // different messages taken into one room; a long match needs a few hundred
 constexpr size_t kMaxUnsent = 64;
 
-// Threads of matches that are over but still saying goodbye. The host waits a moment for them before it goes.
+// Threads of matches that are over but still saying goodbye. Nobody waits for them: a send can take 30 s. They
+// hold what they use, and this keeps the code they run in memory should the module be unloaded meanwhile.
+inline void stayLoaded() {
+    static const bool once = [] {
+        Dl_info here{};
+        if (::dladdr(reinterpret_cast<const void*>(&stayLoaded), &here) && here.dli_fname) ::dlopen(here.dli_fname, RTLD_LAZY | RTLD_NOLOAD | RTLD_NODELETE);
+        return true;
+    }();
+    (void)once;
+}
 class Busy {
     struct Count { std::mutex m; std::condition_variable cv; int n = 0; };
     static Count& all() { static auto* c = new Count; return *c; }   // outlives every thread
@@ -197,7 +207,8 @@ public:
         w->threads = threads;
         w->outcome = std::move(outcome);
         if (!threads) return;
-        // They end soon after this object does, and hold what they use.
+        // They end soon after this object does.
+        stayLoaded();
         std::thread([w = w, busy = Busy()]() mutable { sendAll(std::move(w)); }).detach();
         std::thread([w = w, busy = Busy()]() mutable { lookAll(std::move(w)); }).detach();
     }

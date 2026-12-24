@@ -52,7 +52,7 @@ void MatchHost::setDuel(std::shared_ptr<Duel> next) {
 
 MatchHost::~MatchHost() {
     setDuel({});
-    duel::Busy::wait(2000);
+    duel::Busy::wait(50);   // idle ones are gone in one; the others finish by themselves
 }
 
 std::string MatchHost::snapshot() {
