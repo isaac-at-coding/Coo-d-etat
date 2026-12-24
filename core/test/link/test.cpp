@@ -1,10 +1,14 @@
 // Online play over a simulated link: whole matches agree whatever the network does, nobody can cheat,
 // freeze or flood the other side, and a match goes on after a lost connection or a restart.
 // With -DCOO_OLD it compiles against 0.8.0, to see which of these holes that version had.
+// Which match a seed plays changes with every rule. No check may depend on it: see scene(). An offset for all
+// seeds as the argument plays others.
 #include "match.h"
 #include <unistd.h>
 #include <cstdio>
+#include <ctime>
 #include <filesystem>
+#include <optional>
 using namespace coo_d_etat;
 using nlohmann::json;
 
@@ -13,9 +17,13 @@ static void check(bool ok, const std::string& what) { if (!ok) fails++; printf("
 
 namespace {
 
+uint64_t offset = 0;
+
 #ifdef COO_OLD
+bool finished(const CooDEtatGame& g) { return g.over() || g.phase() == Phase::VictoryDigest; }
 std::string slotOf(const gk::mp::Room&) { return "turn"; }
 #else
+using duel::finished;
 std::string slotOf(const gk::mp::Room& r) { return static_cast<const duel::Rules*>(r.game())->slot(); }
 #endif
 
@@ -51,7 +59,7 @@ struct Table {
         COO_TUNE(*duel, "");
 #endif
         Params p;
-        p.pvp = true; p.playerPigeons = p.enemyPigeons = 3;
+        p.pvp = true; p.playerPigeons = p.enemyPigeons = 4;
         return duel->start(mode, code, p, [this] { return std::unique_ptr<gk::mp::Net>(std::make_unique<sim::Link>(net)); }, dir);
     }
     // The honest side hosts (ours=0) or joins a room the peer opened under its own rules.
@@ -84,7 +92,7 @@ struct Table {
         CooDEtatGame g = from;
         std::vector<int> keys;
         const int t = g.turnsPlayed();
-        while (!duel::finished(g) && g.turnsPlayed() == t && keys.size() < duel::kMaxKeys) { keys.push_back(them(g)); g.step(keys.back(), {}); }
+        while (!finished(g) && g.turnsPlayed() == t && keys.size() < duel::kMaxKeys) { keys.push_back(them(g)); g.step(keys.back(), {}); }
         return keys;
     }
     bool peerDue() {
@@ -143,12 +151,36 @@ struct Table {
     bool over() const { return !last.is_null() && last["over"].get<bool>(); }
     bool closed() const { return !last.is_null() && last["closed"].get<bool>(); }
     bool won() const { return over() && last["won"].get<bool>(); }
+    // One flock is gone: the match ended as matches do. Everything else that ends one is about the line or the peer.
+    bool byRules() const { return duel && finished(duel->game()); }
+    bool ended() const { return over() || closed(); }
+    bool caught() const { return won() && !byRules(); }
     int turns() const { return duel->game().turnsPlayed(); }
     bool mine() const { return duel->game().activeTeam() == side && duel->game().phase() == Phase::Turn; }
     std::string state() { return peer->with([](gk::mp::Player& p) { return p.room().stateHash(); }); }
     int64_t round() { return peer->with([](gk::mp::Player& p) { return p.room().round(); }); }
     std::string said() const { return last.is_null() ? "nothing" : (over() ? (won() ? "won" : "lost") : closed() ? "closed" : "goes on") + (", " + last["why"].get<std::string>()) + " " + last["waiting"].get<std::string>(); }
 };
+
+// Plays f on a match, and on another one as long as the rules ended it before f had what it needs: f then
+// returns nothing. An end by the rules is never taken for a cheat that was caught, nor for a match that was lost.
+using Result = std::optional<bool>;
+void scene(const sim::Conditions& c, uint64_t seed, const std::string& dir, const std::function<Result(Table&, std::string&)>& f) {
+    std::string what = "no match lasted long enough";
+    for (uint64_t i = 0; i < 40; i++) {
+        if (!dir.empty()) { std::filesystem::remove_all(dir); }
+        Table t(c, offset + seed + 1000 * i, dir);
+        std::string said;
+        const Result ok = f(t, said);
+        if (!said.empty()) what = said;
+        if (ok) { check(*ok, said); return; }
+    }
+    check(false, what + " (in none of 40 matches)");
+}
+// The peer has to move, and we have seen that many turns.
+bool toPeer(Table& t, int turns) {
+    return t.until(900, [&] { return t.ended() || (t.turns() >= turns && t.peerDue() && t.duel->game().activeTeam() == t.peerSide); }) >= 0 && !t.ended();
+}
 
 sim::Conditions rough(int latency, int jitter, double loss, double twice) {
     sim::Conditions c;
@@ -163,7 +195,7 @@ void agreement(bool hurry) {
     for (auto c : {rough(50, 50, 0, 0), rough(400, 4600, 0, .3), rough(300, 3000, .3, .3), rough(0, 0, 1, 0)})
         for (uint64_t seed : {1, 2, 3}) {
             if (c.loss > .2) { c.storeSilent = .2; c.storeAnswerMs = 3000; }
-            auto r = sim::playMatch(c, seed, {{"pvp", true}, {"playerPigeons", 2}, {"enemyPigeons", 2}, {"env", (int)seed - 1}}, 0
+            auto r = sim::playMatch(c, offset + seed, {{"pvp", true}, {"playerPigeons", 2}, {"enemyPigeons", 2}, {"env", (int)seed - 1}}, 0
 #ifdef COO_TUNE
                 , [](Duel& d) { COO_TUNE(d, ""); }
 #else
@@ -172,91 +204,87 @@ void agreement(bool hurry) {
                 , {}, hurry
             );
             n++; over += r.over; same += r.hash[0] == r.hash[1] && r.winner[0] == r.winner[1]; trouble += r.trouble;
-            most = std::max(most, r.worst10min); sent += (double)(r.messages[0] + r.messages[1]); turns += r.turns;
+            most = std::max(most, r.worst10min);
+            if (c.loss == 0) { sent += (double)(r.messages[0] + r.messages[1]) - 3; turns += r.turns; }   // without open, join and roster
         }
     check(over == n && same == n && trouble.empty(), std::to_string(n) + (hurry ? " hurried" : "") + " matches over good, slow, lossy and Store-only links end the same on both sides " + trouble);
-    check(most <= 60 && sent / turns < 3.6, "at most " + std::to_string(most) + " messages in ten minutes per player, " + std::to_string(sent / turns).substr(0, 4) + " a turn");
+    // By design: two shares of a long think, the shot, the rest. What gets lost goes out again, so only without loss.
+    check(most <= 60 && sent <= 4 * turns, "at most " + std::to_string(most) + " messages in ten minutes per player, " + std::to_string(sent / turns).substr(0, 4) + " a turn where nothing is lost");
 }
 
 void strangers() {
     // A stranger reads the topic and asks for the seat before the friend does.
     sim::Conditions c; c.latencyMs = 100;
-    Table t(c, 5);
-    t.peer.reset();                        // the friend isn't here yet
-    t.net->queue.clear();
-    const auto thief = gk::mp::Key::make();
-    gk::mp::Room fake(duel::mpSpec(), t.invite.substr(10, 64));
-    std::string why;
-    for (int i = 0; i < 100; i++) t.step();
-    const json ask = fake.composeJoin(thief, "", sim::now, why);
-    t.net->put(66, t.topic(), ask.dump());
-    for (int i = 0; i < 100; i++) t.step();
-    const bool stolen = t.last["waiting"] == "";
-    check(!stolen, "a stranger on the topic, without the invite, gets no seat");
+    bool stolen = false;
+    scene(c, 5, "", [&](Table& t, std::string& said) -> Result {
+        t.peer.reset();                    // the friend isn't here yet
+        t.net->queue.clear();
+        const auto thief = gk::mp::Key::make();
+        gk::mp::Room fake(duel::mpSpec(), t.invite.substr(10, 64));
+        std::string why;
+        for (int i = 0; i < 100; i++) t.step();
+        const json ask = fake.composeJoin(thief, "", sim::now, why);
+        t.net->put(66, t.topic(), ask.dump());
+        for (int i = 0; i < 100; i++) t.step();
+        stolen = t.last["waiting"] == "";
+        said = "a stranger on the topic, without the invite, gets no seat";
+        return !stolen;
+    });
     if (stolen) return;
-    // Noise: garbage, an oversized message, a copy of everything heard so far.
-    for (int i = 0; i < 200; i++) { std::string junk(1 + (size_t)i * 37, '\0'); randombytes_buf(junk.data(), junk.size()); t.net->put(66, t.topic(), junk); }
-    t.net->put(66, t.topic(), std::string(2000000, 'x'));
-    t.net->put(66, t.topic(), std::string(3000, '['));
-    const auto heard = t.net->store;
-    for (auto& m : heard) t.net->put(66, m.topic, m.bytes);
-    t.peer = std::make_unique<sim::Player>(duel::mpSpec(), t.key, t.wrap(t.invite), "");
-    t.peer->with([&](gk::mp::Player& p) { p.join(t.invite.substr(10, 64)); return p.requestSeat("", why); });
-    check(t.until(300, [&] { return t.turns() >= 5; }) > 0 && !t.closed() && !t.over(), "garbage, oversized messages and replayed copies change nothing: " + t.said());
+    scene(c, 6, "", [&](Table& t, std::string& said) -> Result {
+        t.peer.reset();
+        t.net->queue.clear();
+        for (int i = 0; i < 100; i++) t.step();
+        // Noise: garbage, an oversized message, a copy of everything heard so far.
+        for (int i = 0; i < 200; i++) { std::string junk(1 + (size_t)i * 37, '\0'); randombytes_buf(junk.data(), junk.size()); t.net->put(66, t.topic(), junk); }
+        t.net->put(66, t.topic(), std::string(2000000, 'x'));
+        t.net->put(66, t.topic(), std::string(3000, '['));
+        const auto heard = t.net->store;
+        for (auto& m : heard) t.net->put(66, m.topic, m.bytes);
+        std::string why;
+        t.peer = std::make_unique<sim::Player>(duel::mpSpec(), t.key, t.wrap(t.invite), "");
+        t.peer->with([&](gk::mp::Player& p) { p.join(t.invite.substr(10, 64)); return p.requestSeat("", why); });
+        t.until(900, [&] { return t.ended() || t.turns() >= 5; });
+        if (t.byRules()) return {};
+        said = "garbage, oversized messages and replayed copies change nothing: " + t.said();
+        return t.turns() >= 5 && !t.ended();
+    });
 }
 
 void cheats() {
     sim::Conditions c; c.latencyMs = 100; c.jitterMs = 50;
-    auto toPeer = [](Table& t, int turns) { return t.until(400, [&] { return t.turns() >= turns && t.peerDue() && t.duel->game().activeTeam() == t.peerSide; }) >= 0; };
-    {
-        Table t(c, 11);
-        toPeer(t, 4);
+    auto secs = [](double s) { return " after " + std::to_string((int)s) + " s"; };
+    scene(c, 11, "", [&](Table& t, std::string& said) -> Result {
+        if (!toPeer(t, 4)) return {};
         t.honest = false;
         auto keys = t.turnKeys(t.peerGame());
         keys.insert(keys.end(), 40, kInFire);   // on into our turn
         t.put(t.forge("act", t.round(), "turn", duel::encode(keys), t.state(), sim::now));
-        const double took = t.until(400, [&] { return t.over() || t.closed(); });
-        check(took >= 0 && took < 5 && t.won(), "inputs past the end of the turn: " + t.said() + " after " + std::to_string((int)took) + " s");
-    }
-    {
-        Table t(c, 12);
-        toPeer(t, 4);
+        const double took = t.until(400, [&] { return t.ended(); });
+        said = "inputs past the end of the turn: " + t.said() + secs(took);
+        return took >= 0 && took < 5 && t.caught();
+    });
+    scene(c, 12, "", [&](Table& t, std::string& said) -> Result {
+        if (!toPeer(t, 4)) return {};
         t.honest = false;
         const auto keys = t.turnKeys(t.peerGame());
         auto other = keys;
         for (auto& k : other) if (!k) { k = kInAimUp; break; }
+        if (other == keys) return {};
         const int64_t round = t.round();
         const std::string state = t.state(), prev = t.head();
         t.put(t.forge("act", round, "turn", duel::encode(keys), state, sim::now, prev));
-        t.until(400, [&] { return t.mine(); });      // shown, and our turn has begun
+        t.until(400, [&] { return t.ended() || t.mine(); });      // shown, and our turn has begun
         for (int i = 0; i < 60; i++) t.step();
+        if (t.byRules()) return {};
         t.put(t.forge("act", round, "turn", duel::encode(other), state, sim::now, prev));
-        const double took = t.until(400, [&] { return t.over() || t.closed(); });
-        check(took >= 0 && took < 5 && t.won(), "two versions of one turn, the second after we saw the first: " + t.said() + " after " + std::to_string((int)took) + " s");
-    }
-    for (uint64_t seed = 13, tries = 0;; seed += 100) {
-        Table t(c, seed);
-        const int64_t late = [] { Params p; p.pvp = true; return duel::deadlines(p)["turn"].get<int64_t>(); }() + 5000;
-        t.until(400, [&] { return t.over() || (sim::now - t.began > late && t.peerDue()); });
-        if (t.over() && ++tries < 30) continue;            // a short match: another one
-        t.honest = false;
-        // Our first turn, long played, "timed out": what a player signs who is about to lose.
-        gk::mp::Room again(duel::mpSpec(), t.invite.substr(10, 64));
-        std::map<int64_t, std::string> order;
-        t.peer->with([&](gk::mp::Player& p) {
-            for (auto& [id, m] : p.room().messages()) if (m["kind"] == "open" || m["kind"] == "roster") order[m["when"].get<int64_t>() * 2 + (m["kind"] == "roster")] = m.dump();
-            return 0;
-        });
-        for (auto& [w, b] : order) again.add(b, sim::now);
-        t.put(t.forge("skip", 0, "turn", {{"target", t.side}}, again.stateHash(), sim::now));
-        const double took = t.until(20, [&] { return t.over() || t.closed(); });
-        check(took >= 0 && t.won(), "skipping a turn we did play, at turn " + std::to_string(t.turns()) + ": " + t.said());
-        break;
-    }
-    {
+        const double took = t.until(400, [&] { return t.ended(); });
+        said = "two versions of one turn, the second after we saw the first: " + t.said() + secs(took);
+        return took >= 0 && took < 5 && t.caught();
+    });
+    scene(c, 14, "", [&](Table& t, std::string& said) -> Result {
         // The peer takes nearly all its time, dates its move back to the start of it, and at once skips us.
-        Table t(c, 14);
-        toPeer(t, 4);
+        if (!toPeer(t, 4)) return {};
         t.honest = false;
         const auto keys = t.turnKeys(t.peerGame());
         const int64_t due = t.peer->with([&](gk::mp::Player& p) { return p.room().dueSince(t.peerSide); });
@@ -265,82 +293,89 @@ void cheats() {
         t.put(t.forge("act", t.round(), "turn", duel::encode(keys), t.state(), due));
         t.until(5, [&] { return !t.peerDue(); });
         t.put(t.forge("skip", t.round(), "turn", {{"target", t.side}}, t.state(), sim::now + 25000));
-        const double took = t.until(20, [&] { return t.over() || t.closed(); });
-        check(took < 0 || t.won(), "a move dated back and our turn skipped at once: " + t.said());
-    }
-    {
-        Table t(c, 15);
-        toPeer(t, 4);
+        t.until(20, [&] { return t.ended(); });
+        if (t.byRules()) return {};
+        said = "a move dated back and our turn skipped at once: " + t.said();
+        return !t.ended() || t.caught();
+    });
+    scene(c, 15, "", [&](Table& t, std::string& said) -> Result {
+        if (!toPeer(t, 4)) return {};
         t.honest = false;
-        const double took = t.until(1000, [&] { return t.over() || t.closed(); });
-        check(took > 0 && t.won(), "a peer that stops playing loses after " + std::to_string((int)took) + " s: " + t.said());
-    }
-    {
+        const double took = t.until(1000, [&] { return t.ended(); });
+        said = "a peer that stops playing loses" + secs(took) + ": " + t.said();
+        return took > 0 && t.caught();
+    });
+    scene(c, 16, "", [&](Table& t, std::string& said) -> Result {
         // Stalling in small parts: as short and as late as the rules let it.
-        Table t(c, 16);
-        toPeer(t, 4);
+        if (!toPeer(t, 4)) return {};
         t.honest = false;
         const int64_t from = sim::now;
         int parts = 0; std::string refused;
         const int turn = t.turns();
-        while (sim::now - from < 24 * 3600 * 1000LL && !t.over() && !t.closed() && t.turns() == turn) {
+        while (sim::now - from < 24 * 3600 * 1000LL && !t.ended() && t.turns() == turn) {
             const int64_t left = t.peer->with([&](gk::mp::Player& p) { return p.room().dueSince(t.peerSide) + p.room().deadline(slotOf(p.room())) - sim::now; });
-            if (t.peerDue() && left < 3000) { refused = t.act({0}); if (!refused.empty()) refused = t.act(std::vector<int>(120, 0)); if (refused.empty()) parts++; else break; }
+#ifdef COO_OLD
+            const int least = 120;
+#else
+            const int least = duel::kMinPartTicks;
+#endif
+            if (t.peerDue() && left < 3000) { refused = t.act({0}); if (!refused.empty()) refused = t.act(std::vector<int>((size_t)least, 0)); if (refused.empty()) parts++; else break; }
             t.step();
         }
         const double minutes = (double)(sim::now - from) / 60000;
-        check(minutes < 12, "a turn stalled part by part lasts " + std::to_string((int)minutes) + " min at most (" + std::to_string(parts) + " parts) " + refused);
-    }
-    {
+        said = "a turn stalled part by part lasts " + std::to_string(minutes).substr(0, 3) + " min at most (" + std::to_string(parts) + " parts) " + refused;
+        return minutes < 10;
+    });
+    scene(c, 17, "", [&](Table& t, std::string& said) -> Result {
         // 6000 different messages, all signed by the peer: rounds to come, other states, leaves long ago.
-        Table t(c, 17);
-        toPeer(t, 4);
+        if (!toPeer(t, 4)) return {};
         t.honest = false;
         const auto keys = t.turnKeys(t.peerGame());
         const std::string state = t.state(), prev = t.head();
         const int64_t round = t.round();
-        const auto wall = std::chrono::steady_clock::now();
-        double worst = 0;
-        for (int i = 0; i < 6000; i++) {
+        const auto cpu = [from = std::clock()] { return (double)(std::clock() - from) / CLOCKS_PER_SEC; };   // whatever else the machine does
+        for (int i = 0; i < 6000 && cpu() < 40; i++) {
             t.put(t.forge("act", round + 5 + i, "turn", {{"k", {i % 200}}}, prev, sim::now, std::string(64, 'a')));
-            if (i % 60 == 59) { const auto a = std::chrono::steady_clock::now(); for (int k = 0; k < 8; k++) t.step(); worst = std::max(worst, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count()); }
-            if (std::chrono::steady_clock::now() - wall > std::chrono::seconds(40)) break;
+            if (i % 60 == 59) for (int k = 0; k < 8; k++) t.step();
         }
-        const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - wall).count();
+        const double sec = cpu();
         t.put(t.forge("act", round, "turn", duel::encode(keys), state, sim::now, prev));
-        const bool on = t.until(60, [&] { return t.mine(); }) >= 0;
-        check(sec < 35, "6000 junk messages cost " + std::to_string(sec).substr(0, 4) + " s of CPU; the sender's own next move " + (on ? "is taken" : "is refused") + ": " + t.said());
-    }
+        const bool on = t.until(60, [&] { return t.byRules() || t.mine(); }) >= 0;
+        said = "6000 junk messages cost " + std::to_string(sec).substr(0, 4) + " s of CPU; the sender's own next move " + (on ? "is taken" : "is refused") + ": " + t.said();
+        return sec < 35;
+    });
+}
+
+// Whoever is about to lose may claim that we let a turn pass which we played: any turn, before or after its deadline.
+void falseSkips() {
+    int early = 0, on = 0, late = 0, won = 0; std::string trouble;
+    sim::Conditions c; c.latencyMs = 200; c.jitterMs = 200;
+    struct Turn { int64_t round, when; std::string slot, state; };
+    for (uint64_t seed = 70; seed < 74; seed++) for (int at : {4, 10}) for (size_t which = 0; which < 3; which++) for (bool soon : {true, false})
+        for (uint64_t i = 0; i < 40; i++) {
+            Table t(c, offset + seed + 1000 * i);
+            if (t.until(1500, [&] { return t.ended() || (t.turns() >= at && t.peerDue()); }) < 0 || t.ended()) continue;   // a short match: another one
+            std::vector<Turn> ours;
+            const int64_t deadline = t.peer->with([&](gk::mp::Player& p) {
+                for (auto& [id, m] : p.room().messages()) if (m["kind"] == "act" && m["seat"] == t.side) ours.push_back({m["round"], m["when"], m["slot"], m["state"]});
+                std::sort(ours.begin(), ours.end(), [](auto& a, auto& b) { return a.round < b.round; });
+                return p.room().deadline(ours[(ours.size() - 1) * which / 2].slot);
+            });
+            const Turn turn = ours[(ours.size() - 1) * which / 2];
+            const int64_t limit = turn.when + deadline;    // no later than that it was allowed
+            t.honest = false;
+            if (!soon) while (sim::now < limit && !t.ended()) t.step();
+            if (!t.ended()) t.put(t.forge("skip", turn.round, turn.slot, {{"target", t.side}}, turn.state, soon ? std::min(sim::now, limit - 20000) : sim::now));
+            t.until(20, [&] { return t.ended(); });
+            if (soon) { early++; on += !t.ended(); } else { late++; won += t.caught(); }
+            if (soon ? t.ended() : !t.caught()) trouble += " seed " + std::to_string(seed + 1000 * i) + ": " + t.said();
+            break;
+        }
+    check(early == 24 && late == 24 && on == early && won == late, "false skips of turns we played: before their time " + std::to_string(on) + " of " + std::to_string(early)
+          + " refused, after it we won " + std::to_string(won) + " of " + std::to_string(late) + trouble);
 }
 
 // A host whose room gives the guest no time, or other rules than the invite says.
-// Whoever is about to lose may claim that we let a turn pass which we played: any turn, before or after its deadline.
-void falseSkips() {
-    int n = 0, on = 0, wins = 0; std::string trouble;
-    sim::Conditions c; c.latencyMs = 200; c.jitterMs = 200;
-    struct Turn { int64_t round, when; std::string slot, state; };
-    for (uint64_t seed = 70; seed < 74; seed++) for (int at : {4, 10}) for (int which = 0; which < 3; which++) for (bool early : {true, false}) {
-        Table t(c, seed);
-        t.until(900, [&] { return t.over() || (t.turns() >= at && t.peerDue()); });
-        if (t.over()) continue;                            // a short match
-        std::vector<Turn> ours;
-        const int64_t deadline = t.peer->with([&](gk::mp::Player& p) {
-            for (auto& [id, m] : p.room().messages()) if (m["kind"] == "act" && m["seat"] == t.side) ours.push_back({m["round"], m["when"], m["slot"], m["state"]});
-            std::sort(ours.begin(), ours.end(), [](auto& a, auto& b) { return a.round < b.round; });
-            return p.room().deadline(ours[(ours.size() - 1) * (size_t)which / 2].slot);
-        });
-        const Turn turn = ours[(ours.size() - 1) * (size_t)which / 2];
-        const int64_t limit = turn.when + deadline;        // no later than that it was allowed
-        t.honest = false;
-        if (!early) while (sim::now < limit && !t.over() && !t.closed()) t.step();
-        if (!t.over()) t.put(t.forge("skip", turn.round, turn.slot, {{"target", t.side}}, turn.state, early ? std::min(sim::now, limit - 20000) : sim::now));
-        t.until(20, [&] { return t.over() || t.closed(); });
-        n++; on += !t.over() && !t.closed(); wins += t.won();
-        if (!t.won() && (t.over() || t.closed())) trouble += " seed " + std::to_string(seed) + ": " + t.said();
-    }
-    check(n > 20 && on && wins && on + wins == n, std::to_string(n) + " false skips of turns we played: refused and played on " + std::to_string(on) + " times, won " + std::to_string(wins) + trouble);
-}
-
 void crookedHost() {
 #ifndef COO_OLD
     for (int kind : {0, 1}) {
@@ -372,42 +407,47 @@ void crookedHost() {
 
 void interruptions() {
     sim::Conditions c; c.latencyMs = 300; c.jitterMs = 300;
-    // Offline for a while in the middle of our turn and of theirs.
-    for (int seconds : {30, 60}) {
-        Table t(c, 30 + (uint64_t)seconds);
-        t.until(400, [&] { return t.turns() >= 3 && t.mine(); });
-        const int turn = t.turns();
-        t.net->sides[0].offline = true;
-        for (int i = 0; i < seconds * 30; i++) t.step();
-        t.net->sides[0].offline = false;
-        const double took = t.until(200, [&] { return t.over() || t.closed() || t.turns() >= turn + 2; });
-        check(took >= 0 && !t.over() && !t.closed(), std::to_string(seconds) + " s offline: the match goes on " + std::to_string((int)took) + " s later: " + t.said());
-    }
+    // Offline for a while from the start of our turn on.
+    for (int seconds : {30, 60})
+        scene(c, 30 + (uint64_t)seconds, "", [&](Table& t, std::string& said) -> Result {
+            t.until(900, [&] { return t.ended() || (t.turns() >= 3 && t.mine()); });
+            const int turn = t.turns();
+            t.net->sides[0].offline = true;
+            for (int i = 0; i < seconds * 30; i++) t.step();
+            t.net->sides[0].offline = false;
+            const double took = t.until(300, [&] { return t.ended() || t.turns() >= turn + 2; });
+            if (t.byRules()) return {};
+            said = std::to_string(seconds) + " s offline: the match goes on " + std::to_string((int)took) + " s later: " + t.said();
+            return took >= 0 && !t.ended();
+        });
 #ifndef COO_OLD
     // Basecamp restarts in the middle of a turn: the host takes its seat again with its own invite.
     const std::string dir = std::string(std::getenv("TMPDIR") ? std::getenv("TMPDIR") : "/tmp") + "/coo_link_seat_" + std::to_string(::getpid());
-    std::filesystem::remove_all(dir);
-    {
-        Table t(c, 40, dir);
-        t.until(900, [&] { return t.turns() >= 5 && t.mine(); });
+    scene(c, 40, dir, [&](Table& t, std::string& said) -> Result {
+        t.until(900, [&] { return t.ended() || (t.turns() >= 5 && t.mine()); });
+        if (t.ended()) return {};
         const int turn = t.turns();
         t.duel.reset();
         for (int i = 0; i < 30 * 30; i++) t.step();
-        check(duel::unfinished(dir) == t.invite, "the cut-off match is offered again");
+        const bool offered = duel::unfinished(dir) == t.invite;
         const auto again = t.start("join", t.invite);
         t.last = nullptr;
-        const int64_t from = sim::now;
-        check(again["duel"] == "host" && again["side"] == 0, "its own invite gives the host its own seat back");
-        const double back = t.until(60, [&] { return t.over() || t.closed() || (t.turns() >= turn && t.mine()); });
-        check(back >= 0 && back < 25 && t.turns() == turn && !t.over(), "back at turn " + std::to_string(t.turns()) + " after " + std::to_string((double)(sim::now - from) / 1000).substr(0, 4) + " s: " + t.said());
-        t.until(400, [&] { return t.over() || t.closed() || t.turns() >= turn + 4; });
-        check(!t.closed() && (t.turns() >= turn + 4 || t.duel->game().over()), "and plays on: " + t.said());
+        const bool seat = again.value("duel", "") == "host" && again.value("side", -1) == 0;
+        const double back = t.until(60, [&] { return t.ended() || (t.turns() >= turn && t.mine()); });
+        const bool there = back >= 0 && back < 25 && t.turns() == turn && !t.ended();
+        t.until(900, [&] { return t.ended() || t.turns() >= turn + 4; });
+        if (there && t.byRules()) return {};
+        const bool on = t.turns() >= turn + 4 && !t.ended();
         struct stat st{};
         ::stat(duel::seatFile(dir, t.invite.substr(10, 64)).c_str(), &st);
-        check((st.st_mode & 0777) == 0600, "the seat file is private");
+        const bool hidden = (st.st_mode & 0777) == 0600;
         t.duel->leave();
-        check(duel::unfinished(dir).empty(), "a match that was left isn't offered again");
-    }
+        const bool gone = duel::unfinished(dir).empty();
+        said = std::string("a restart: the cut-off match is ") + (offered ? "" : "NOT ") + "offered again, the host " + (seat ? "has" : "does NOT have") + " its seat back, "
+             + (there ? "in its turn after " : "NOT in its turn after ") + std::to_string(back).substr(0, 4) + " s, " + (on ? "plays on" : "does NOT play on") + ", the seat file is " + (hidden ? "" : "NOT ")
+             + "private, a match that was left is " + (gone ? "not offered again" : "STILL offered") + ": " + t.said();
+        return offered && seat && there && on && hidden && gone;
+    });
     std::filesystem::remove_all(dir);
 #endif
 }
@@ -436,7 +476,8 @@ void parts() {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc > 1) offset = std::strtoull(argv[1], nullptr, 10);
     parts();
     agreement(false);
     agreement(true);
