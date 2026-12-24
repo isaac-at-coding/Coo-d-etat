@@ -43,7 +43,7 @@ inline void seedRandom(uint64_t seed) {
 
 inline Report playMatch(const Conditions& c, uint64_t seed, const nlohmann::json& setup, int maxTurns,
                         const std::function<void(coo_d_etat::Duel&)>& tune = {},
-                        const std::function<void(Network&, Seat*, int64_t)>& meddle = {}) {
+                        const std::function<void(Network&, Seat*, int64_t)>& meddle = {}, bool hurry = false) {
     using namespace coo_d_etat;
     Report rep;
     seedRandom(seed);
@@ -84,7 +84,7 @@ inline Report playMatch(const Conditions& c, uint64_t seed, const nlohmann::json
                 s.nextFrame = std::max(s.nextFrame + 33, now);
                 const CooDEtatGame& g = s.duel->game();
                 const int key = g.activeTeam() == s.side && !s.last.is_null() && s.last["waiting"] == "" ? (*s.pilot)(g) : 0;
-                s.last = drawn(*s.duel, key, cfg);
+                s.last = drawn(*s.duel, key, cfg, hurry);
                 const int64_t t = g.tick();
                 if (!s.last["closed"].get<bool>()) {
                     for (int64_t k = s.lastTick + 1; k <= t; k++) s.shown[k] = now;
