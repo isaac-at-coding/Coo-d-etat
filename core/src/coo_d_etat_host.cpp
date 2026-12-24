@@ -170,6 +170,10 @@ static void attachViewer(gk::HostConfig& c) {
             auto x=in["dropX"].get<int64_t>();
             if (x>=0 && x<kW) return dropInput(int(x),on("reverse"));
         }
+        if (in.contains("aim") && in["aim"].is_number_integer()) {
+            auto deg=in["aim"].get<int64_t>();
+            if (deg>=kAimLow && deg<=kAimHigh) return aimInput(int(deg));
+        }
         return (on("left") ? kInLeft : 0) | (on("right") ? kInRight : 0)
              | (on("aimUp") ? kInAimUp : 0) | (on("aimDown") ? kInAimDown : 0)
              | (on("jump") ? kInJump : 0) | (on("fire") ? kInFire : 0)

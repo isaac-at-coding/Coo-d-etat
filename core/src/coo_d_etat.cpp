@@ -423,7 +423,7 @@ void CooDEtatGame::startTurn(uint8_t team) {
     shotsLeft_ = 1;
     aiPlanned_ = false;
     aiWait_ = 6;
-    walked_ = 0;
+    walked_ = turned_ = 0;
 
     // Gradual wind shift between turns (-3..+3), clamped to [-12, 12]
     if (turnsPlayed_ > 0) {
@@ -466,7 +466,7 @@ void CooDEtatGame::advanceTurn() {
 
 std::string CooDEtatGame::step(int input, const std::vector<int64_t>& digests) {
     if (over_) return "game already over";
-    if (input < -1 || input >= kDropBase+2*kW+static_cast<int>(Weapon::Count)) return "invalid input";
+    if (input < -1 || input >= kInputEnd) return "invalid input";
 
     for (int64_t d : digests) {
         if (queue_.empty() || d != chunks_) return "unexpected digest chunk";
@@ -648,6 +648,10 @@ void CooDEtatGame::peck(Pigeon& p,int in) {
 
 void CooDEtatGame::handleControlInput(int in, int prevIn) {
     Pigeon& p = pigeons_[activePigeon_];
+    if(in>=kAimBase) {
+        if(!charging_) p.aimDeg=static_cast<int16_t>(kAimLow+in-kAimBase);
+        return;
+    }
     if(in>=kDropBase+2*kW) {
         auto w=static_cast<Weapon>(in-kDropBase-2*kW);
         if(!charging_ && !secondShot_ && w!=weapon_ && !(w==Weapon::Mine && planted_) && weaponAmmo(activeTeam_,w)!=0){
@@ -683,8 +687,10 @@ void CooDEtatGame::handleControlInput(int in, int prevIn) {
     if(phase_==Phase::Turn && weapon_==Weapon::Hook && (hookX_>=0 || (rising&kInFire))){
         useHook(p,in,rising); return;
     }
-    if (in & kInAimUp)   p.aimDeg = static_cast<int16_t>(std::min(80, p.aimDeg + 3));
-    if (in & kInAimDown) p.aimDeg = static_cast<int16_t>(std::max(-75, p.aimDeg - 3));
+    // One degree per tap; a key that stays down turns on after a moment, first slowly, then fast.
+    const int turn = ((in & kInAimUp) ? 1 : 0) - ((in & kInAimDown) ? 1 : 0);
+    turned_ = !turn ? 0 : turned_ * turn > 0 ? turned_ + turn : turn;
+    p.aimDeg = static_cast<int16_t>(std::clamp(p.aimDeg + turn * aimStep(std::abs(turned_)), kAimLow, kAimHigh));
 
     if(phase_==Phase::Turn && weapon_==Weapon::Peck && (in&kInFire)) { peck(p,in); return; }
     int moveDir = ((in & kInRight) ? 1 : 0) - ((in & kInLeft) ? 1 : 0);
@@ -1474,7 +1480,7 @@ uint32_t CooDEtatGame::stateHash32() const {
     h = fnvMix(h, static_cast<uint32_t>(turnTicks_));
     h = fnvMix(h, static_cast<uint32_t>(chunks_));
     h = fnvMix(h, static_cast<uint32_t>(queue_.size()));
-    for(int v:{params_.weather,waterY_,tideTicks_,edge_,strikeX_,strikeY_,int(weapon_),charge_,shotsLeft_,int(planted_),int(secondShot_),walked_,peckBudget_,peckTicks_,
+    for(int v:{params_.weather,waterY_,tideTicks_,edge_,strikeX_,strikeY_,int(weapon_),charge_,shotsLeft_,int(planted_),int(secondShot_),walked_,turned_,peckBudget_,peckTicks_,
                nextSupplyTurn_,supply_.x,supply_.y,supply_.reward,int(supply_.active),int(supply_.landed)}) h=fnvMix(h,v);
     for(int t:{0,1}) for(int v:{mineAmmo_[t],heavyAmmo_[t],airdropAmmo_[t],clusterAmmo_[t],kamikazeAmmo_[t]}) h=fnvMix(h,v);
     h=fnvMix(h,hookX_+1);

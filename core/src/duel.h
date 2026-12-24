@@ -50,7 +50,7 @@ struct Pace {
 inline bool finished(const CooDEtatGame& g) { return g.over() || g.phase() == Phase::VictoryDigest; }
 // Whether input counts now. While it doesn't, what happens next is certain.
 inline bool steerable(const CooDEtatGame& g) { return g.phase() == Phase::Turn || g.phase() == Phase::Retreat; }
-inline int inputLimit() { return kDropBase + 2 * kW + int(Weapon::Count); }
+inline int inputLimit() { return kInputEnd; }
 
 // [[input, repeats], ...], with a bare input for a run of one.
 inline nlohmann::json encode(const std::vector<int>& keys) {

@@ -20,7 +20,7 @@ Item {
     readonly property bool planned: item>=0 || aimed
     readonly property bool thinking: watching && still && game.st.phase===0
     property int turning: 0                // +1 / -1 while a key is down
-    property var goal: null                // the angle still to be reached in the own turn
+    property var goal: null                // the angle to be taken in the own turn
     property int planner: -1               // the bird it was made for: it may die before its turn
     onBirdChanged: if(bird>=0 && bird!==planner) { clear(); planner=bird }
     function clear() { item=-1; aimed=false; turning=0; goal=null }
@@ -36,14 +36,14 @@ Item {
         if(!down) { if(turning===d) turning=0 }
         else if(next) {
             if(!aimed) { angle=next.aim; aimed=true }
-            turning=d; turn(); hold.restart()
+            turning=d; held=0; turn()
         }
         return true
     }
-    function turn() { angle=Math.max(-75,Math.min(80,angle+3*turning)) }
-    // As in the own turn: a tap is one step, holding the key turns on.
-    Timer { id: hold; interval:150 }
-    Timer { interval:33; repeat:true; running:online.turning!==0 && online.watching && !hold.running; onTriggered:online.turn() }
+    // As in the own turn: a tap is one degree, holding the key turns on.
+    property int held: 0
+    function turn() { ++held; angle=Math.max(-75,Math.min(80,angle+turning*(held===1?1:held<6?0:held<16?2:4))) }
+    Timer { interval:33; repeat:true; running:online.turning!==0 && online.watching; onTriggered:online.turn() }
 
     // The own turn begins with what was planned, unless the player does something else.
     Connections {
@@ -64,9 +64,8 @@ Item {
     }
     function input() {
         if(goal===null || !game.networkDuel || !game.myTurn) return null
-        const left=goal-(game.fr.pigeons[game.st.activePigeon]?.aim ?? goal)
-        if(Math.abs(left)<3) { goal=null; return null }
-        return left>0 ? {aimUp:true} : {aimDown:true}
+        if((game.fr.pigeons[game.st.activePigeon]?.aim ?? goal)===goal) { goal=null; return null }
+        return {aim:goal}
     }
 
     // ── drawn over the battlefield: where the next bird would aim

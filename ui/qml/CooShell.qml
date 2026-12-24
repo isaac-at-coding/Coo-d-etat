@@ -334,7 +334,7 @@ Item {
     // A key counts for one tick at least, however short the tap: a press stays on until a tick is seen
     // that came after the core had it. {base: the tick at which the core had it, -1 not yet}
     property var taps: ({})
-    function press(name) { taps[name]={seq:0,base:-1,since:Date.now()} }
+    function press(name) { taps[name]={seq:0,base:-1} }
     function tapped(name) {
         const t=taps[name]
         return !!t && (t.base<0 || !fr || fr.tick<=t.base)

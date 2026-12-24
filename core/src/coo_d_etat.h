@@ -61,6 +61,13 @@ enum class Weapon : uint8_t {
     Count        = 11
 };
 
+// Commands above the keys: kDropBase + a column and a direction, then one per tool, then one per angle.
+constexpr int kAimLow=-75, kAimHigh=80;
+constexpr int kAimBase=kDropBase+2*kW+int(Weapon::Count), kInputEnd=kAimBase+kAimHigh-kAimLow+1;
+constexpr int aimInput(int deg) { return kAimBase+deg-kAimLow; }
+// Degrees the aim turns in the n-th tick a key is down.
+constexpr int aimStep(int n) { return n==1 ? 1 : n<6 ? 0 : n<16 ? 2 : 4; }
+
 enum class Anim : uint8_t {
     Idle         = 0,
     Walk         = 1,
@@ -351,6 +358,7 @@ private:
     int lastInput_ = 0;
     int prevInput_ = 0;
 
+    int turned_ = 0;                    // ticks the aim has turned one way, negative downwards
     int walked_ = 0;                    // ticks the active bird has walked one way
     int aiWait_ = 0;
     int aiTargetDeg_ = 45;

@@ -53,8 +53,6 @@ CooShell {
         else if(mayFinish) endHold.restart()
     }
     onMayFinishChanged: if(!mayFinish) endHold.stop()
-    // Aiming goes one step per tap, and turns on if the key stays down.
-    function turning(name,down) { return tapped(name) || (down && Date.now()-(taps[name]?.since||0)>150) }
     function assignNames(birds) {
         const pools = [["Marie Antoinest", "Mikhail Gorbachirp", "Cleoflapper", "Liz Crust", "Cooligula", "Richard the Bird", "King Breadward", "Margaret Hatcher", "Boris Swanson", "King Owl-fonso", "Mitch McCawnell", "Nancy Peloafsi", "Cluck Schumer", "Ted Coos", "Gavin Coosom", "Scott Pheasant", "Emperor Birdinand", "John Flock"], ["Oliver Crumbwell", "Fidel Castcrow", "Joseph Starling", "Genghis Crumb", "Nayib Beak-ele", "Michael Coolins", "Captain Cawvalho", "Teddy Roostevelt", "Guy Hawkes", "Martin Coother", "Birdie Sanders", "Hal Wingey", "Julian Aswange", "Eric Coos", "Nick Szacrow", "Edward Crowden", "Heron Swartz"]]
         let seed=parseInt(info?.nameSeed||"0",16)
@@ -101,7 +99,7 @@ CooShell {
         if (root.pulse) root.kNextWep=false
         return {
             left: root.kLeft || root.tapped("left"), right: root.kRight || root.tapped("right"),
-            aimUp: root.turning("aimUp",root.kAimUp), aimDown: root.turning("aimDown",root.kAimDown), fast: root.kFast,
+            aimUp: root.kAimUp || root.tapped("aimUp"), aimDown: root.kAimDown || root.tapped("aimDown"), fast: root.kFast,
             jump: root.kJump || root.tapped("jump"), fire: (root.kFire || root.tapped("fire") || ((root.selected===7 || root.selected===8) && root.fr.tick<root.toolPressUntil)) && !cycling && root.selected!==5, nextWep: root.pulse, action: root.kAction
         }
     }
