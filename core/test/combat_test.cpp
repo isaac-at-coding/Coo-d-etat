@@ -4,6 +4,17 @@
 using namespace coo_d_etat;
 int main(){
     Params p; p.env=0;
+    // A mine reaches 30 px: full strength in the inner half, half of it at three quarters, nothing at the rim.
+    for(auto [away,left]:{std::pair{0,70},{15,70},{22,85},{30,100}}){
+        CooDEtatGame g(std::string(64,'3'),p);
+        auto& birds=const_cast<std::vector<Pigeon>&>(g.pigeons());
+        auto& mines=const_cast<std::vector<Mine>&>(g.mines());
+        auto& rival=birds[(g.activePigeonIdx()+1)%birds.size()];
+        assert(!mines.empty());
+        mines.resize(1);
+        mines[0].x=rival.x+away*kFp; mines[0].y=rival.y-4*kFp; mines[0].triggered=true; mines[0].fuse=1;
+        assert(g.step(0,{}).empty() && rival.hp==left);
+    }
     for(int dir:{-1,1}){
         for(int slot:{2,6,3}){
             CooDEtatGame g(std::string(64,'3'),p);
@@ -15,7 +26,7 @@ int main(){
             assert(g.step(kDropBase+2*kW+slot,{}).empty());
             assert(g.step(kInFire,{}).empty());
             if(slot==2){
-                assert(g.shotgunShots()==1 && rival.hp==75);
+                assert(g.shotgunShots()==1 && rival.hp==73);
                 assert(rival.vx*dir==240 && rival.vy<0);
                 continue;
             }

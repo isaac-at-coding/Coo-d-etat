@@ -814,7 +814,7 @@ void CooDEtatGame::fireCurrentWeapon(int power, int column, int direction) {
             }
             if (hitPigeon || solid(px, py)) { hitX = px; hitY = py; break; }
         }
-        if (hitX >= 0) explode(hitX, hitY, 8, 25, 200, BlastKind::ClusterFragment, victim, p.facing);
+        if (hitX >= 0) explode(hitX, hitY, 8, 27, 200, BlastKind::ClusterFragment, victim, p.facing);
         if(shotsLeft_<=0) finishAttack();
         return;
     }
@@ -994,7 +994,7 @@ void CooDEtatGame::stepProjectiles() {
                         sh.spinDeg=pr.vy>std::abs(pr.vx)?180:(pr.vx>0?90:-90);
                     }
                     sh.x=nx; sh.y=ny;
-                    explode(px,py,22,35,780,BlastKind::Kamikaze);
+                    explode(px,py,22,70,780,BlastKind::Kamikaze);
                     sh.inRocket=false; sh.burst=!sh.submerged;
                     damagePigeon(sh, sh.hp);
                 }
@@ -1048,15 +1048,15 @@ void CooDEtatGame::stepProjectiles() {
                     spawned.push_back(b);
                 }
             } else if (pr.weapon == Weapon::Grenade) {
-                explode(ex, ey, 18, 55, 740, BlastKind::Grenade);
+                explode(ex, ey, 18, 60, 740, BlastKind::Grenade);
             } else if (pr.weapon == Weapon::Airdrop) {
-                explode(ex, ey, 15, 25, 560, BlastKind::Grenade);
+                explode(ex, ey, 15, 36, 560, BlastKind::Grenade);
                 craters_.back().white=blasts_.back().white=true;
             } else if(pr.weapon==Weapon::Fowlitzer){
-                explode(ex,ey,kFowlitzerCrater,50,830,BlastKind::Poozooka,directHitIdx);
+                explode(ex,ey,kFowlitzerCrater,70,830,BlastKind::Poozooka,directHitIdx);
                 craters_.back().white=blasts_.back().white=true;
             } else if (pr.weapon == Weapon::Kamikaze) {
-                explode(ex, ey, 22, 35, 780, BlastKind::Kamikaze, directHitIdx);
+                explode(ex, ey, 22, 70, 780, BlastKind::Kamikaze, directHitIdx);
                 if (pr.shooter >= 0 && pr.shooter < static_cast<int>(pigeons_.size())) {
                     Pigeon& sh = pigeons_[pr.shooter];
                     sh.inRocket = false;
@@ -1064,7 +1064,7 @@ void CooDEtatGame::stepProjectiles() {
                     damagePigeon(sh, sh.hp); // kamikaze self-sacrifice
                 }
             } else {
-                explode(ex, ey, 18, 45, 720, BlastKind::Poozooka);
+                explode(ex, ey, 18, 65, 720, BlastKind::Poozooka);
                 craters_.back().white=blasts_.back().white=true;
             }
         }
@@ -1141,7 +1141,7 @@ void CooDEtatGame::stepMines() {
                 m.active = false;
                 const int recipient=m.crateRecipient;
                 const int priorHp=recipient>=0 ? pigeons_[recipient].hp : 0;
-                bool hitAny = explode(m.x / kFp, m.y / kFp, 14, 20, 520, BlastKind::Cluster);
+                bool hitAny = explode(m.x / kFp, m.y / kFp, 14, 30, 520, BlastKind::Cluster);
                 const bool endsTurn=recipient>=0 ?
                     (activePigeon_==recipient && pigeons_[recipient].hp<priorHp) :
                     (hitAny || m.placedTurn==turnsPlayed_);
@@ -1203,7 +1203,7 @@ void CooDEtatGame::stepEnvironment(){
         for(auto& m:mines_) if(m.active && std::abs(m.x/kFp-strikeX_)<=18 &&
                 m.y/kFp<=strikeY_+4 && exposed(m.x/kFp,m.y/kFp)){
             m.active=false;
-            explode(m.x/kFp,m.y/kFp,14,20,520,BlastKind::Cluster);
+            explode(m.x/kFp,m.y/kFp,14,30,520,BlastKind::Cluster);
         }
     }
     for(auto& b:pigeons_) if(b.alive && !b.inRocket){
@@ -1362,7 +1362,8 @@ bool CooDEtatGame::explode(int cx, int cy, int radius, int maxDmg, int knockback
         int dist = isqrt32(static_cast<int64_t>(dx) * dx + static_cast<int64_t>(dy) * dy);
         if (i == directHitIdx || dist < blastRange) {
             int scale = (i == directHitIdx) ? 256 : (((blastRange - dist) * 256) / blastRange);
-            int dmg = (maxDmg * scale) / 256;
+            // The inner half of a blast hurts at full strength, the outer half fades out. The push fades from the centre.
+            int dmg = (maxDmg * std::min(256, scale * 2)) / 256;
             if (dmg > 0) { damagePigeon(p, dmg); p.burst=!p.alive; hitAny = true; }
             if (p.alive) {
                 int force = (knockback * scale) / 256;
