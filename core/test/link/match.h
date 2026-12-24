@@ -14,7 +14,9 @@ struct Seat {
     int side = 0;
     int64_t nextFrame = 0;
     std::map<int64_t, int64_t> shown;     // tick -> when this side saw it
-    int64_t idleMs = 0, longestMs = 0, stillSince = 0, lastTick = -1;
+    int64_t idleMs = 0, longestMs = 0, stillSince = 0, lastTick = -1, turnFrom = 0;
+    int lastTurn = 0;
+    coo_d_etat::Phase lastPhase = coo_d_etat::Phase::Turn;
     nlohmann::json last;
 };
 struct Turn { int team = 0; int64_t from = 0, shot = -1, end = -1; };
@@ -24,6 +26,7 @@ struct Report {
     std::string trouble;
     int turns = 0;
     int64_t ticks = 0, lengthMs = 0, connectMs = 0, joinMs = 0;   // from the join until the host plays; until the joiner is in
+    double before = 0, between = 0, after = 0;   // idle by what was seen last: nothing of this turn, some of it, the shot
     std::vector<double> idle, longest, shotDelay, handover, gap;   // ms, one entry per turn (idle: per rival turn)
     int64_t looks = 0, messages[2] = {0, 0}, bytes[2] = {0, 0}, largest = 0, worst10min = 0;
     uint32_t hash[2] = {0, 0};
@@ -89,9 +92,14 @@ inline Report playMatch(const Conditions& c, uint64_t seed, const nlohmann::json
                 if (!s.last["closed"].get<bool>()) {
                     for (int64_t k = s.lastTick + 1; k <= t; k++) s.shown[k] = now;
                     if (t != s.lastTick || s.stillSince == 0) {
-                        if (s.stillSince && rep.connectMs && now - s.stillSince > 100) { s.idleMs += now - s.stillSince; s.longestMs = std::max(s.longestMs, now - s.stillSince); }
+                        if (s.stillSince && rep.connectMs && now - s.stillSince > 100) {
+                            s.idleMs += now - s.stillSince; s.longestMs = std::max(s.longestMs, now - s.stillSince);
+                            (s.lastTick <= s.turnFrom + 1 ? rep.before : s.lastPhase == Phase::Turn ? rep.between : rep.after) += (double)(now - s.stillSince);
+                        }
                         s.stillSince = now;
                     }
+                    if (g.turnsPlayed() != s.lastTurn) { s.lastTurn = g.turnsPlayed(); s.turnFrom = t; }
+                    s.lastPhase = g.phase();
                     s.lastTick = t;
                 }
                 while ((int)turns.size() < g.turnsPlayed()) turns.push_back({});

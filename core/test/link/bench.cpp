@@ -17,14 +17,14 @@ int main(int argc, char** argv) {
     cases[3] = {"10% lost, 10% twice", {}};       cases[3].c.latencyMs = 400; cases[3].c.jitterMs = 600; cases[3].c.loss = .1; cases[3].c.twice = .1; cases[3].c.sendMs = 300;
     cases[4] = {"30% lost, Store slow", {}};      cases[4].c.latencyMs = 400; cases[4].c.jitterMs = 2600; cases[4].c.loss = .3; cases[4].c.twice = .3; cases[4].c.storeAnswerMs = 4000; cases[4].c.storeSilent = .3; cases[4].c.sendMs = 300;
     cases[5] = {"nothing live, Store only", {}};  cases[5].c.loss = 1; cases[5].c.sendMs = 300;
-    printf("%-26s %5s %6s | %6s %6s %6s | %6s %6s %6s | %6s %6s | %5s %5s %6s %5s | %5s %5s %5s %s\n", "link", "turns", "over", "idle", "p90", "longst", "shot", "p90", "handov", "p90", "min/20", "msg/t",
+    printf("%-26s %5s %6s | %6s %6s %6s = %4s %4s %4s | %6s %6s %6s | %6s %6s | %5s %5s %6s %5s | %5s %5s %5s %s\n", "link", "turns", "over", "idle", "p90", "longst", "none", "some", "shot", "shot", "p90", "handov", "p90", "min/20", "msg/t",
            "msg", "bytes", "10min", "host", "guest", "store", "trouble");
     for (auto& k : cases) {
 #ifdef COO_TUNE
         k.c.sendMs = 0;   // sends have their own thread
 #endif
         std::vector<double> idle, longest, shot, hand, connect, join;
-        double turns = 0, looks = 0, messages = 0, bytes = 0, length = 0; int64_t worst = 0; int over = 0; std::string trouble; double largest = 0;
+        double turns = 0, looks = 0, before = 0, between = 0, after = 0, messages = 0, bytes = 0, length = 0; int64_t worst = 0; int over = 0; std::string trouble; double largest = 0;
         for (int i = 0; i < games; i++) {
             auto r = sim::playMatch(k.c, 100 + (uint64_t)i, {{"pvp", true}, {"playerPigeons", 3}, {"enemyPigeons", 3}}, 0
 #ifdef COO_TUNE
@@ -36,14 +36,15 @@ int main(int argc, char** argv) {
             for (size_t t = 0; t + 1 < r.idle.size(); t += 2) { idle.push_back(r.idle[t] + r.idle[t + 1]); longest.push_back(std::max(r.longest[t], r.longest[t + 1])); }
             add(shot, r.shotDelay); add(hand, r.handover);
             connect.push_back((double)r.connectMs); join.push_back((double)r.joinMs);
+            before += r.before; between += r.between; after += r.after;
             turns += r.turns; looks += (double)r.looks; messages += (double)(r.messages[0] + r.messages[1]); bytes += (double)(r.bytes[0] + r.bytes[1]);
             length += (double)r.lengthMs; worst = std::max(worst, r.worst10min); over += r.over; largest = std::max(largest, (double)r.largest);
             if (r.over && r.hash[0] != r.hash[1]) trouble += "HASH ";
             if (r.winner[0] != r.winner[1]) trouble += "WINNER ";
             if (!r.trouble.empty()) trouble += r.trouble;
         }
-        printf("%-26s %5.1f %3d/%-2d | %6.1f %6.1f %6.1f | %6.1f %6.1f %6.1f | %6.1f %6.1f | %5.2f %5.0f %6.0f %5lld | %5.1f %5.1f %5.1f %s\n", k.name, turns / games, over, games,
-               mean(idle) / 1000, pct(idle, .9) / 1000, mean(longest) / 1000, mean(shot) / 1000, pct(shot, .9) / 1000, mean(hand) / 1000, pct(hand, .9) / 1000,
+        printf("%-26s %5.1f %3d/%-2d | %6.1f %6.1f %6.1f = %4.1f %4.1f %4.1f | %6.1f %6.1f %6.1f | %6.1f %6.1f | %5.2f %5.0f %6.0f %5lld | %5.1f %5.1f %5.1f %s\n", k.name, turns / games, over, games,
+               mean(idle) / 1000, pct(idle, .9) / 1000, mean(longest) / 1000, before / turns / 1000, between / turns / 1000, after / turns / 1000, mean(shot) / 1000, pct(shot, .9) / 1000, mean(hand) / 1000, pct(hand, .9) / 1000,
                length / turns * 20 / 60000, messages / turns, messages / games, bytes / games, (long long)worst, mean(connect) / 1000, mean(join) / 1000, looks / turns, trouble.substr(0, 200).c_str());
         fflush(stdout);
     }
