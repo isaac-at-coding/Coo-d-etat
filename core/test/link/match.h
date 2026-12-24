@@ -10,7 +10,7 @@
 namespace sim {
 
 // One turn as one side saw it: when its picture changed. Water, clock and wind don't count as change.
-struct Film { int64_t from = 0; std::vector<std::pair<int64_t, int64_t>> moves; int64_t shot = -1; };   // (tick, when)
+struct Film { int64_t from = 0; std::vector<std::pair<int64_t, int64_t>> moves; int64_t shot = -1, keyTick = -1, keyAt = 0; };   // (tick, when)
 inline uint64_t glance(const coo_d_etat::CooDEtatGame& g) {
     uint64_t h = 1469598103934665603ull;
     auto mix = [&](int64_t v) { h = (h ^ (uint64_t)v) * 1099511628211ull; };
@@ -125,6 +125,7 @@ inline Report playMatch(const Conditions& c, uint64_t seed, const nlohmann::json
                     if (look != s.look) film->second.moves.push_back({t, now});
                     if (film->second.shot < 0 && g.phase() != Phase::Turn) film->second.shot = t;
                 }
+                if (auto& film = s.films[g.turnsPlayed()]; key && film.keyTick < 0) { film.keyTick = t; film.keyAt = now; }
                 s.look = look;
                 while ((int)turns.size() < g.turnsPlayed()) turns.push_back({});
                 auto& cur = turns[(size_t)g.turnsPlayed() - 1];
@@ -181,8 +182,14 @@ inline Report playMatch(const Conditions& c, uint64_t seed, const nlohmann::json
         auto &a = seat[team].films, &w = seat[1 - team].films;
         if (turns[i].end < 0 || !a.count(n) || !w.count(n) || !a.count(n + 1) || !w.count(n + 1) || a[n].moves.empty() || w[n].moves.empty()) continue;
         auto own = a[n].moves, seen = w[n].moves;
+        if (a[n].keyTick < 0) continue;       // a turn slept through
+        // A crate that falls before the first key is no movement of the player's.
+        auto early = [&](const auto& m) { return m.first < a[n].keyTick; };
+        own.erase(own.begin(), std::find_if_not(own.begin(), own.end(), early));
+        seen.erase(seen.begin(), std::find_if_not(seen.begin(), seen.end(), early));
+        if (own.empty() || seen.empty()) continue;
         own.push_back({INT64_MAX, a[n + 1].from}); seen.push_back({INT64_MAX, w[n + 1].from});
-        rep.first.push_back((double)(seen[0].second - own[0].second));
+        rep.first.push_back((double)(seen[0].second - a[n].keyAt));
         double still = 0, excess = 0, after = 0;
         for (size_t k = 1, from = 0; k < seen.size(); k++) {
             const double gap = (double)(seen[k].second - seen[k - 1].second);
