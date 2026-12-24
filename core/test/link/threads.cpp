@@ -82,18 +82,39 @@ int main() {
     check(on, "the turn arrives at the other side");
     check(worst < 100, "no frame waits for the network: worst " + std::to_string(worst).substr(0, 5) + " ms");
 
+    // The guest wants a rematch before the host has thought about it.
+    a.sendMs = b.sendMs = a.historyMs = b.historyMs = 0;
     const auto t1 = Clock::now();
     host->call("abandon", {id});
     check(msSince(t1) < 100, "leaving takes " + std::to_string(msSince(t1)).substr(0, 5) + " ms");
+    check(run(12000, [&] { return y["over"] == true; }) && y["won"] == true, "the goodbye gets out");
+    auto ask = [&](gk::Host& h, const std::string& game, const char* want) { return json::parse(static_cast<MatchHost&>(h).call("rematch", {game, want})); };
+    check(json::parse(guest->newGame(R"({"practice":true,"duel":"rematch"})"))["ok"] == false, "no rematch before the host has opened one");
+    ask(*guest, other, "ask");
+    json h = json::object(), g = json::object();
+    for (int i = 0; i < 400 && !h.value("wanted", false); i++) { deliver(); nap(5); h = ask(*host, id, ""); }
+    check(h["wanted"] == true && h["asked"] == false, "the host sees who asks");
+    id = json::parse(host->newGame(R"({"practice":true,"duel":"rematch"})")).value("gameId", "");
+    for (int i = 0; i < 400 && g.value("offer", "").empty(); i++) { deliver(); nap(5); g = ask(*guest, other, ""); }
+    const auto joined = json::parse(guest->newGame(R"({"practice":true,"duel":"rematch"})"));
+    other = joined.value("gameId", "");
+    x = y = json();
+    check(joined["ok"] == true && joined["side"] == 1 && joined["params"]["turnSeconds"] == 10, "a rematch needs no new invite and keeps the settings");
+    check(run(15000, [&] { return x["waiting"] == "" && y["waiting"] == ""; }), "and it starts");
+
+    a.sendMs = b.sendMs = 2000;
+    a.historyMs = b.historyMs = 4000;
+    const auto t4 = Clock::now();
+    host->call("abandon", {id});
     const auto t2 = Clock::now();
     const bool again = json::parse(host->newGame(R"({"practice":true,"duel":"local"})"))["ok"];
-    check(again && msSince(t2) < 300, "the next match starts after " + std::to_string(msSince(t2)).substr(0, 5) + " ms");
+    check(again && msSince(t4) < 300, "the next match starts after " + std::to_string(msSince(t2)).substr(0, 5) + " ms");
     const auto t3 = Clock::now();
     while (msSince(t3) < 12000 && y["over"] != true) { deliver(); y = json::parse(guest->frame(other, "{}")); nap(5); }
-    check(y["over"] == true && y["won"] == true, "the goodbye still gets out");
+    check(y["over"] == true && y["won"] == true, "a goodbye gets out while the next match is on");
     host.reset();
     guest.reset();
-    check(duel::Busy::wait(12000) && a.gone == 1 && b.gone == 1, "nothing is left running");
+    check(duel::Busy::wait(12000) && a.gone == 2 && b.gone == 2, "nothing is left running");
     printf(fails ? "%d FAILED\n" : "threads: ok\n", fails);
     return fails ? 1 : 0;
 }

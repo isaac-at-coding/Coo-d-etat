@@ -299,8 +299,12 @@ class Duel {
     size_t heard = 0;                      // messages the room held when it last got a new one,
     int64_t heardAt = 0, lookAt = 0, lookEvery = 0, lookedAt = 0;   // when that was, and when to ask the Store again
     int late = 0;                          // how often the Store had what live delivery didn't bring
+    bool asked = false;                    // we want a rematch
+    int64_t askAt = 0, askEvery = 0;       // when to look in the Store for the answer
     std::string fault, status;
     std::vector<int> winners;
+    bool seated = false;                   // both players are known
+    gk::mp::Key key;
     std::string ending;                    // why it ended, when the rules don't say
     bool ended = false;
 
@@ -460,11 +464,17 @@ class Duel {
                 auto joins = r.joins();
                 std::string why;
                 if (!joins.empty() && p.roster({p.key().pub(), joins.front().pub}, why)) return "Starting the match…";
-                return status.empty() ? "Waiting for a player to join…" : status;
+                return !status.empty() ? status : again ? "Rematch offered. Waiting for the other player…" : "Waiting for a player to join…";
             }
             return status.empty() ? "Waiting for the host to start the match…" : status;
         }
         if (p.seat() != side) { fault = "This match already has two players."; return ""; }
+        if (!seated) {
+            seated = true;
+            key = p.key();
+            std::lock_guard<std::mutex> l(wire->m);
+            wire->friendKey = r.roster()[(size_t)(1 - side)];
+        }
         if (broken(r)) return "";
 
         auto* rules = static_cast<const duel::Rules*>(r.game());
@@ -511,6 +521,7 @@ class Duel {
 public:
     std::string id, invite, seed;
     duel::Pace policy;
+    bool again = false;                    // this match is a rematch: the other player was told
     bool threads = true;                   // off for tests in simulated time
     ~Duel() = default;
     void leave() {
@@ -525,6 +536,30 @@ public:
         });
         if (!dir_.empty()) ::unlink(duel::lastFile(dir_).c_str());
     }
+    // A rematch: the host opens the next match and sends its invite through this one, the guest asks for that.
+    // want: this player pressed the button. Returns where things stand; "offer" is the invite to join.
+    Json rematch(bool want) {
+        std::lock_guard<std::mutex> guard(gameMutex);
+        if (shared || !seated) return {{"ok", false}, {"error", "Nobody to play again with"}};
+        const int64_t now = nowMs();
+        if (want && !asked) {
+            asked = true;
+            if (side == 1 && offered().empty()) duel::noteRematch(wire, key, "");
+        }
+        if (!askAt) { askEvery = 3000; askAt = now + askEvery; }
+        if (now >= askAt) {
+            askEvery = std::min<int64_t>(askEvery * 3 / 2, 30000);
+            askAt = now + askEvery;
+            duel::look(wire, now - 10 * 60 * 1000);
+        }
+        std::lock_guard<std::mutex> l(wire->m);
+        return {{"ok", true}, {"host", side == 0}, {"asked", asked}, {"wanted", wire->wanted || !wire->offer.empty()}, {"offer", wire->offer}};
+    }
+    std::string offered() const { std::lock_guard<std::mutex> l(wire->m); return wire->offer; }
+    void offer(const std::string& code) { std::lock_guard<std::mutex> guard(gameMutex); duel::noteRematch(wire, key, code); }
+    bool canRematch() const { return !shared && seated; }
+    bool hosting() const { return side == 0; }
+    const Params& params() const { return params_; }
     const CooDEtatGame& game() const { return *match; }
     Json start(const std::string& mode, const std::string& code, Params params, const std::function<std::unique_ptr<gk::mp::Net>()>& net,
                const std::string& dataDir, const std::function<std::string(const std::string&)>& outcome = {}) {

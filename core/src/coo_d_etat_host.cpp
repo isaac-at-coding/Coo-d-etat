@@ -54,7 +54,8 @@ MatchHost::~MatchHost() {
 
 std::string MatchHost::snapshot() {
     auto out=json::parse(gk::Host::snapshot());
-    out["rejoin"]=std::atomic_load(&duel_)?"":duel::unfinished(dataDir_?dataDir_():std::string());
+    const auto now=std::atomic_load(&duel_);
+    out["rejoin"]=now && !now->canRematch()?"":duel::unfinished(dataDir_?dataDir_():std::string());
     return out.dump();
 }
 
@@ -65,16 +66,28 @@ std::string MatchHost::newGame(const std::string& options) {
 #endif
     if(opts.contains("duel")){
         if(!opts.is_object() || !opts.contains("practice") || opts["practice"]!=true ||
-           (opts["duel"]!="local" && opts["duel"]!="host" && opts["duel"]!="join") ||
+           (opts["duel"]!="local" && opts["duel"]!="host" && opts["duel"]!="join" && opts["duel"]!="rematch") ||
            (opts.contains("invite") && !opts["invite"].is_string()))
             return R"({"ok":false,"error":"Invalid multiplayer request"})";
         auto raw=Params().toJson();
         Params settings; std::string why;
         if((opts.contains("setup") && !applySetup(raw,opts["setup"])) || !Params::fromJson(raw,settings,why))
             return R"({"ok":false,"error":"Invalid multiplayer settings"})";
+        auto mode=opts["duel"].get<std::string>(), invite=opts.value("invite","");
+        std::shared_ptr<Duel> before;
+        if(mode=="rematch"){
+            before=std::atomic_load(&duel_);
+            invite=before && before->canRematch()?before->offered():"";
+            if(!before || !before->canRematch() || (!before->hosting() && invite.empty()))
+                return R"({"ok":false,"error":"The other player hasn't answered"})";
+            mode=before->hosting()?"host":"join";
+            settings=before->params();
+        }
         auto next=std::make_shared<Duel>();
-        auto result=next->start(opts["duel"].get<std::string>(),opts.value("invite",""),settings,mpNet_,dataDir_?dataDir_():std::string(),mpOutcome_);
+        next->again=!!before;
+        auto result=next->start(mode,invite,settings,mpNet_,dataDir_?dataDir_():std::string(),mpOutcome_);
         if(result.value("ok",false)){
+            if(before && before->hosting()) before->offer(next->invite);
             std::atomic_store(&practice_,std::shared_ptr<gk::Host>{});
             setDuel(next);
         }
@@ -113,9 +126,10 @@ std::string MatchHost::call(const std::string& method,const std::vector<std::str
         }
         if(method=="abandon"){
             duel->leave();
-            setDuel({});
+            if(!duel->canRematch()) setDuel({});
             return R"({"ok":true})";
         }
+        if(method=="rematch") return duel->rematch(args.size()>1 && args[1]=="ask").dump();
     }
     auto local=std::atomic_load(&practice_);
     if(local && (method=="frame" || method=="level" || method=="abandon" || method=="record" || method=="checkRecord"))

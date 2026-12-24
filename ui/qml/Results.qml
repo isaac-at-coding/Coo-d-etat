@@ -87,7 +87,7 @@ Rectangle {
             Row {
                 spacing:10
                 MenuAction {width:212;label:"Main menu";onTapped:{game.screen="start"; game.message="";game.forceActiveFocus()}}
-                MenuAction {width:212;label:game.networkDuel?"New match":"Rematch";primary:!eligible || status==="active";onTapped:game.replay()}
+                MenuAction {width:212;label:!game.networkDuel?"Rematch":game.again.asked?"Asked…":game.again.wanted?"Accept rematch":"Rematch";enabled:!game.networkDuel || (!!game.again.ok && !game.again.asked);primary:!eligible || status==="active";onTapped:game.replay()}
             }
         }
     }

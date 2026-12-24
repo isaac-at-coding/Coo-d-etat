@@ -5,8 +5,10 @@
 //  - Off the caller's thread: a send can take Delivery seconds (a proof, a node that reconnects). It waits
 //    here in order and is tried again until the network takes it, while the game goes on.
 //  - look() asks the Store for what live delivery missed. A Store query is not a message: it costs no RLN.
+//  - Notes between the two players that aren't moves of the match, signed with the same keys: a rematch.
 //  - Bounded: oversized messages are dropped before anybody parses them, and a room holds kMaxKept at most.
 #include "game.h"
+#include "record.h"
 #include "mp.h"
 #include <sodium.h>
 #include <algorithm>
@@ -58,6 +60,9 @@ struct Wire {
     std::string trouble;                   // why the first of them isn't out ("" = no trouble)
     int64_t lookSince = -1;                // a Store query asked for (-1 = none)
     std::set<std::string> kept;            // hashes of the messages let through
+    std::string friendKey;                 // the other player's public key, once seated: whose notes count
+    bool wanted = false;                   // they asked for a rematch, or
+    std::string offer;                     // sent the invite to one
     int64_t aheadMs = 0;                   // the other side's clock, when it is too far ahead to play with
 
     static int64_t steadyMs() {
@@ -79,6 +84,19 @@ struct Wire {
         return crypto_secretbox_open_easy(reinterpret_cast<unsigned char*>(plain.data()), p + crypto_secretbox_NONCEBYTES,
                                           sealed.size() - crypto_secretbox_NONCEBYTES, p, key.data()) == 0;
     }
+    static std::string noteText(const std::string& topic, const std::string& invite) { return "rematch|" + topic + "|" + invite; }
+    // {"note":"rematch","invite":"" to ask | the invite,"sig"}. Under the lock.
+    void read(const nlohmann::json& msg) {
+        if (msg["note"] != "rematch" || !msg.contains("invite") || !msg["invite"].is_string() || !msg.contains("sig") || !msg["sig"].is_string()) return;
+        const std::string invite = msg["invite"], sig = msg["sig"];
+        unsigned char s[crypto_sign_BYTES], pk[crypto_sign_PUBLICKEYBYTES];
+        const std::string text = noteText(topic, invite);
+        if (friendKey.size() != 2 * sizeof pk || sig.size() != 2 * sizeof s || invite.size() > 512 ||
+            sodium_hex2bin(s, sizeof s, sig.data(), sig.size(), nullptr, nullptr, nullptr) ||
+            sodium_hex2bin(pk, sizeof pk, friendKey.data(), friendKey.size(), nullptr, nullptr, nullptr) ||
+            crypto_sign_verify_detached(s, reinterpret_cast<const unsigned char*>(text.data()), text.size(), pk)) return;
+        if (invite.empty()) wanted = true; else offer = invite;
+    }
     // Off the network: only what was sealed with our secret gets on.
     void take(const std::string& sealed) {
         std::string plain;
@@ -89,6 +107,7 @@ struct Wire {
         {
             std::lock_guard<std::mutex> l(m);
             if (closing) return;
+            if (msg.contains("note")) { read(msg); return; }
             if (!gk::mp::Player::isNeed(msg)) {
                 std::string h(16, '\0');
                 crypto_generichash(reinterpret_cast<unsigned char*>(h.data()), h.size(), reinterpret_cast<const unsigned char*>(plain.data()), plain.size(), nullptr, 0);
@@ -217,6 +236,18 @@ inline void look(const std::shared_ptr<Wire>& w, int64_t sinceMs) {
     std::lock_guard<std::mutex> l(w->m);
     w->lookSince = w->lookSince < 0 ? sinceMs : std::min(w->lookSince, sinceMs);
     w->cv.notify_all();
+}
+
+// Asks the other player for a rematch, or sends the invite to it. One message.
+inline void noteRematch(const std::shared_ptr<Wire>& w, const gk::mp::Key& key, const std::string& invite) {
+    unsigned char s[crypto_sign_BYTES];
+    std::unique_lock<std::mutex> l(w->m);
+    const std::string text = Wire::noteText(w->topic, invite);
+    crypto_sign_detached(s, nullptr, reinterpret_cast<const unsigned char*>(text.data()), text.size(), key.sk.data());
+    std::string bytes = w->seal(nlohmann::json{{"note", "rematch"}, {"invite", invite}, {"sig", gk::toHex(s, sizeof s)}}.dump()), why;
+    if (w->threads) { w->out.push_back({std::move(bytes), "", 0, 0}); w->cv.notify_all(); return; }
+    l.unlock();
+    w->net->send(w->topic, bytes, why);
 }
 
 // Why our last message isn't out yet ("" = it is), and by how much the other clock is ahead (0 = fine).

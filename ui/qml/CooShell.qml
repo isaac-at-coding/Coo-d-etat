@@ -244,8 +244,26 @@ Item {
     readonly property bool networkDuel:info?.duel==="host" || info?.duel==="join"
     readonly property int side:info?.side || 0
     function replay(){
-        if(networkDuel){screen="start";configure(false)}
+        if(networkDuel) askRematch(true)
         else start(lastPractice)
+    }
+    // Playing the same friend again needs no new invite: the last match carries it.
+    property var again:({})
+    function askRematch(want){
+        if(!info || !networkDuel || screen!=="over")return
+        const match=info.gameId
+        call("rematch",[match,want?"ask":""],function(raw){
+            if(shell.info?.gameId!==match || shell.screen!=="over")return
+            const r=shell.parse(raw)
+            if(!r?.ok)return
+            shell.again=r
+            if(r.asked && (r.host || r.offer)){lastDuel="rematch";lastCode="";start(true)}
+        })
+    }
+    Timer {
+        interval:1000;repeat:true;triggeredOnStart:true
+        running:shell.screen==="over" && shell.networkDuel && shell.visible
+        onTriggered:shell.askRematch(false)
     }
     property bool lastPractice: false
     property int matchSerial:0
@@ -259,7 +277,7 @@ Item {
         frameNo=0
         lastPractice=practice
         shell.forceActiveFocus()
-        shell.screen = "starting"; shell.message = ""; shell.fr = null; shell.paused = false; shell.posted = ""; shell.postedNick = ""; shell.claimSt = { state: "" }
+        shell.screen = "starting"; shell.again = {}; shell.message = ""; shell.fr = null; shell.paused = false; shell.posted = ""; shell.postedNick = ""; shell.claimSt = { state: "" }
         if (shell.nickEdit !== shell.savedNick) shell.saveNick()   // typed, Save not pressed
         const options=practice ? {practice:true,setup:lastSetup||{}} : {}
         if(lastDuel){options.duel=lastDuel;options.invite=lastCode}
