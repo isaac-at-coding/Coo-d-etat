@@ -43,6 +43,7 @@ public:
     const std::string& id() const { return id_; }
     const std::string& seedHex() const { return seedHex_; }
     bool claimable() const { return claimable_; }
+    const Pow& pow() const { return o_.pow; }
     const std::string& practiceWhy() const { return practiceWhy_; }
     const Beacon& beacon() const { return beacon_; }
     const Limits& limits() const { return limits_; }
