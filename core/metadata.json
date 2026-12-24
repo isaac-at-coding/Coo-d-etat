@@ -2,7 +2,7 @@
   "name": "coo_d_etat_core",
   "display_name": "Coo d’État Core",
   "icon": "icon.png",
-  "version": "0.7.9",
+  "version": "0.7.10",
   "type": "core",
   "interface": "universal",
   "category": "games",
@@ -11,7 +11,7 @@
   "dependencies": [
     {
       "name": "delivery_module",
-      "version": ">=0.3.3"
+      "version": ">=0.4.0"
     }
   ],
   "nix": {

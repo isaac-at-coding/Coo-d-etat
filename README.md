@@ -2,7 +2,7 @@
 
 A turn-based artillery game for Logos Basecamp. Lead a flock of pigeons across destructible islands, canyons and rooftops. Play against the computer, share a keyboard or invite a friend over Logos Delivery.
 
-## Multiplayer testing in 0.7.8
+## Multiplayer testing in 0.7.10
 
 Use matching core and UI versions on both Macs and create a fresh invite. The active player sends cumulative inputs roughly every five seconds, with extra updates for attacks and turn changes. Expect a short spectator delay. The game replays received inputs at normal speed and catches up during aiming.
 
@@ -17,14 +17,14 @@ The game limits its own send attempts to 100 per rolling ten minutes per process
    https://raw.githubusercontent.com/isaac-at-coding/Coo-d-etat/main/logos-repo.json
    ```
 
-3. Go back to the package list, choose **Reload**, and install **Coo d’État**. It needs **Coo d’État Core** and **Delivery Module** (0.3.3 or newer, from the Logos Official list). Install those too if Basecamp does not add them for you. The first install can be about 450 MB, nearly all of it Logos modules.
+3. Go back to the package list, choose **Reload**, and install **Coo d’État**. It needs **Coo d’État Core** and **Delivery Module** (0.4.0 or newer, from the Logos Official list). Install those too if Basecamp does not add them for you. The first install can be about 450 MB, nearly all of it Logos modules.
 4. Open **Coo d’État** from the sidebar and choose **Practice** for a solo match. You can also share a keyboard or invite a friend over Logos Delivery.
 
 For updates, reload the package list and update both Core and the game. Restart Basecamp afterwards.
 
 ### Playing with a friend
 
-For the published 0.7.7 beta, both players should install both **0.7.7** packages and create a fresh invite. The sudden death rules have changed since the previous public beta. On islands, the sea now rises between turns only, after movement and impacts have finished.
+For the published 0.7.10 beta, both players should install both **0.7.10** packages and create a fresh invite. The sudden death rules have changed since the previous public beta. On islands, the sea now rises between turns only, after movement and impacts have finished.
 
 Private matches use Logos Delivery and do not award RLN membership. If the connection drops, leave the match open while the game tries to reconnect. Recovery has been tested with simulated network interruptions. Live connections can still drop.
 
