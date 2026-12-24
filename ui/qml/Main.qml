@@ -650,8 +650,10 @@ CooShell {
             FrameAnimation {
                 running: root.screen==="play" && !root.paused && root.activeNow
                 onTriggered: {
-                    const part=1-Math.exp(-Math.min(.1,frameTime)*(worldLayer.tracking?14:10))
-                    const dx=worldLayer.focusX-worldLayer.followX, dy=worldLayer.focusY-worldLayer.followY
+                    const time=Math.min(.1,frameTime), part=1-Math.exp(-time*(worldLayer.tracking?14:10))
+                    // Across the map it pans, no faster than an eye follows; close by it is there at once.
+                    const far=2600*time/worldLayer.scale/part, reach=(d)=>Math.max(-far,Math.min(far,d))
+                    const dx=reach(worldLayer.focusX-worldLayer.followX), dy=reach(worldLayer.focusY-worldLayer.followY)
                     worldLayer.followX=Math.abs(dx)<.05 ? worldLayer.focusX : worldLayer.followX+dx*part
                     worldLayer.followY=Math.abs(dy)<.05 ? worldLayer.focusY : worldLayer.followY+dy*part
                 }
