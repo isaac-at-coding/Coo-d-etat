@@ -1,0 +1,103 @@
+name: Publish Coo d'Etat 0.8.5
+on:
+  push:
+    branches: [release/085]
+permissions:
+  contents: read
+  actions: read
+concurrency: release-085
+env:
+  BUILD_RUN: '52756950446'
+  SOURCE: ab8f4b527f64ba56531abc8b71f6910dcb82159c
+  TAG: v0.8.5
+jobs:
+  bundle:
+    if: github.repository == 'isaac-at-coding/Coo-d-etat'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 210
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: DeterminateSystems/nix-installer-action@v17
+        with:
+          extra-conf: |
+            extra-substituters = https://cache.nix.logos.co/public
+            extra-trusted-public-keys = public:Z1wyVBEx8PHbXujYB52Mysv9Rd8rWIhyQ3bQyef9yy4=
+      - name: Prepare LGX and verify Mac inputs
+        run: |
+          sha256sum -c release-input/checksums
+          nix build github:logos-co/logos-package/d96801faf144798fd498b4ba2de14453f0706a5d#lgx -o tool
+          echo "$PWD/tool/bin" >> "$GITHUB_PATH"
+      - name: Require successful platform builds from the reviewed commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          while true; do
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN")
+            test "$(jq -r .head_sha <<<"$run")" = "$SOURCE"
+            jq -r '.status, .conclusion' <<<"$run"
+            if [[ $(jq -r .status <<<"$run") == completed ]]; then
+              test "$(jq -r .conclusion <<<"$run")" = success
+              break
+            fi
+            sleep 60
+          done
+          gh run download "$BUILD_RUN" --dir builds --pattern 'coo-d-etat-*'
+      - name: Verify and merge four platforms
+        run: |
+          mkdir dist
+          for item in core:coo_d_etat_core ui:coo_d_etat; do
+            part=${item%:*}
+            name=${item#*:}
+            inputs=("release-input/mac/$name.lgx")
+            python3 tools/basecamp/inspect_package.py aarch64-darwin "$part" "${inputs[0]}"
+            for platform in x86_64-linux aarch64-linux x86_64-windows; do
+              file="builds/coo-d-etat-$platform/$name.lgx"
+              python3 tools/basecamp/inspect_package.py "$platform" "$part" "$file"
+              inputs+=("$file")
+            done
+            for file in "${inputs[@]}"; do lgx verify "$file"; done
+            lgx merge "${inputs[@]}" -y -o "dist/$name.lgx"
+            lgx verify "dist/$name.lgx"
+            python3 release-input/verify.py "$name" "${inputs[@]}" "dist/$name.lgx"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-085
+          path: dist/*.lgx
+          if-no-files-found: error
+  publish:
+    needs: bundle
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-085
+          path: dist
+      - name: Publish once and update Basecamp after checking both downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp release-input/notes.md "$RUNNER_TEMP/notes.md"
+          git switch -c catalog-085 origin/main
+          test "$(git rev-parse HEAD)" = 24f1676bc6146c2de1994211d9b691f1a578f779
+          git restore --source="$SOURCE" --worktree --staged core ui tools/basecamp
+          sed -i -e 's/0\.8\.0/0.8.5/g' -e 's/both Macs/both computers/g' -e 's/on Apple Silicon Macs/on Apple Silicon Macs, Windows x64, Linux x64 and Linux ARM64/' -e 's/Live two-Mac testing is pending./Live cross-platform testing is pending./' -e 's/Music and sound effects play on macOS. //' README.md
+          python3 tools/make_catalog.py "$TAG" "$(date -u +%FT%TZ)"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add catalog README.md
+          git commit -m 'Publish 0.8.5 source and Basecamp catalogue for four platforms'
+          gh release create "$TAG" dist/*.lgx --target "$SOURCE" --title 'Coo d’État 0.8.5' --notes-file "$RUNNER_TEMP/notes.md"
+          for file in dist/*.lgx; do
+            curl --retry 6 --retry-all-errors -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/${file##*/}" -o "$RUNNER_TEMP/check.lgx"
+            cmp "$file" "$RUNNER_TEMP/check.lgx"
+          done
+          git push origin HEAD:main
