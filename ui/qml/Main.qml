@@ -35,6 +35,93 @@ CooShell {
     property bool manual: false
     property real panX: 0
     property real panY: 0
+    // Clock the display independently of IPC callbacks. Two earlier snapshots
+    // absorb jitter without extrapolating through terrain or sending extra inputs.
+    property var prevFrame:null
+    property var olderFrame:null
+    property real renderTick:0
+    property real strikeX:-1
+    property real strikeY:0
+    function animateMotion(dt){
+        if(!fr)return
+        const gap=fr.tick-renderTick
+        if(gap<=0)return
+        // Ease towards a one-tick buffer. Allow accelerated multiplayer replay.
+        const rate=gap>2.5 ? Math.min(3,gap/1.6) : 1+.06*(gap-1.55)
+        renderTick=Math.min(fr.tick,Math.max(olderFrame?.tick??0,renderTick+dt*30*rate))
+    }
+    function sample(value,prev,older){
+        if(prev===undefined || !prevFrame || !fr)return value
+        const t=prevFrame.tick
+        if(older!==undefined && olderFrame && renderTick<t)
+            return prev+(older-prev)*Math.min(1,(t-renderTick)/Math.max(1,t-olderFrame.tick))
+        return prev+(value-prev)*Math.max(0,Math.min(1,(renderTick-t)/Math.max(1,fr.tick-t)))
+    }
+    function displayCoord(i,p,axis){
+        const prev=prevFrame?.pigeons[i]
+        if(!p || !prev || !p.alive || p.inRocket || prev.inRocket ||
+           Math.abs(prev[axis]-p[axis])>32) return p?.[axis]||0
+        const old=olderFrame?.pigeons[i]
+        if(prev[axis]===p[axis] && old?.[axis]===p[axis])return p[axis]
+        return sample(p[axis],prev[axis],old?.inRocket ? undefined : old?.[axis])
+    }
+    // Shots can change list index on impact. Cluster fragments share a launch
+    // tick but each has a distinct fixed horizontal speed.
+    function matchShot(frame,shot){
+        if(!frame || !shot || !fr)return null
+        const age=shot.age-(fr.tick-frame.tick)
+        return frame.projectiles.find(p=>p.age===age && p.wep===shot.wep &&
+            p.bomblet===shot.bomblet && (!p.bomblet || p.vx===shot.vx))
+    }
+    function updateStrike(f){
+        const ad=f.airdrops?.[0]
+        if(!ad && !f.projectiles?.some(p=>p.wep===5)){strikeX=-1;return}
+        const centre=ad?.targetX ?? strikeX
+        if(strikeX<0){
+            strikeX=centre
+            strikeY=rh/2
+            let distance=100
+            for(const p of f.pigeons) {
+                const d=Math.abs(p.x-centre)
+                if(p.alive && d<distance){distance=d;strikeY=p.y-12}
+            }
+        }
+        // Hold on the latest victim even after the formation flies past.
+        for(let i=0;i<f.pigeons.length;i++){
+            const p=f.pigeons[i]
+            if(p.hp<prevFrame?.pigeons[i]?.hp && Math.abs(p.x-centre)<160){
+                strikeX=p.x;strikeY=p.y-12
+            }
+        }
+    }
+    property int sceneTick: 0
+    property real sceneRemainder: 0
+    property int clockTurn: -1
+    property double rivalStarted: 0
+    property int rivalSeconds: 0
+    readonly property bool spectator: networkDuel && rivalTurn
+    FrameAnimation {
+        running: root.screen==="play" && root.activeNow && !root.paused
+        onTriggered: {
+            root.animateMotion(frameTime)
+            worldLayer.glide(frameTime)
+            root.sceneRemainder+=Math.min(frameTime,0.1)*30
+            const ticks=Math.floor(root.sceneRemainder)
+            if(!ticks)return
+            root.sceneRemainder-=ticks
+            root.sceneTick+=ticks
+            if(root.spectator && !root.fr?.waiting && root.st.phase===0){
+                const now=Date.now()
+                if(root.clockTurn!==root.st.turns){
+                    root.clockTurn=root.st.turns
+                    root.rivalStarted=now
+                    root.rivalSeconds=root.st.turnSec
+                }
+                const limit=root.info?.params?.turnSeconds || 20
+                root.rivalSeconds=Math.max(0,Math.min(root.rivalSeconds,root.st.turnSec,limit-Math.floor((now-root.rivalStarted)/1000)))
+            }
+        }
+    }
     readonly property bool rivalTurn: screen==="play" && !localDuel && st.activeTeam!==side
     readonly property bool myTurn: screen==="play" && !fr?.waiting && st.phase===0 && (localDuel || st.activeTeam===side)
     serialInput: localDuel || networkDuel || targetSlot>=0 || pulse
@@ -88,7 +175,7 @@ CooShell {
     wonText: function (f) { return "Coo complete in " + f.seconds + " s" }
 
     prepareFn: function (info, done, fail) {
-        toolPressUntil=-1; smoke=[]; reloadTimer.stop(); prior=null; lastPeck=-20; waterLosses=0; splashView.stop(); terrainCanvas.applied=-1; root.reverseDrop=false; root.lvl = null; root.drawnCraters = -1; root.zoom = 1.0; root.manual=false; root.names=[]; root.clearKeys(); root.targetSlot=-1; root.pulse=false; root.guide=false; intro.restart()
+        prevFrame=null; olderFrame=null; renderTick=0; strikeX=-1; clockTurn=-1; sceneTick=0; toolPressUntil=-1; smoke=[]; reloadTimer.stop(); prior=null; lastPeck=-20; waterLosses=0; splashView.stop(); terrainCanvas.applied=-1; root.reverseDrop=false; root.lvl = null; root.drawnCraters = -1; root.zoom = 1.0; root.manual=false; root.names=[]; root.clearKeys(); root.targetSlot=-1; root.pulse=false; root.guide=false; intro.restart()
         root.call("level", [info.gameId], function (raw) {
             const t = root.parse(raw)
             if (!t || !t.ok) { fail("No map: " + ((t && t.error) || "no answer")); return }
@@ -119,6 +206,14 @@ CooShell {
                 smoke=trail
             }
         }
+        if(!prior || f.tick<prior.tick || f.tick-prior.tick>6){
+            olderFrame=null; prevFrame=null; renderTick=f.tick
+        } else if(f.tick>prior.tick){
+            olderFrame=prevFrame
+            prevFrame=prior
+        }
+        updateStrike(f)
+        if(!prior){ worldLayer.followX=cameraFocusX(); worldLayer.followY=cameraFocusY() }
         audioFrame(f)
         waterLosses=lost
         if (root.names.length===0 && f.pigeons) root.assignNames(f.pigeons)
@@ -225,9 +320,13 @@ CooShell {
     }
     // Basecamp gives views no sound player, so the engine plays the clips.
     property bool engineAudio:typeof logos!=="undefined" && logos!==null && typeof logos.callModuleAsync==="function"
-    readonly property string soundFolder:decodeURIComponent(String(Qt.resolvedUrl("assets/sfx")).replace(/^file:\/\//,""))
+    readonly property string soundFolder: {
+        const path=decodeURIComponent(String(Qt.resolvedUrl("assets/sfx")).replace(/^file:\/\//,""))
+        return Qt.platform.os==="windows" && /^\/[A-Za-z]:\//.test(path) ? path.slice(1) : path
+    }
     function engineClip(name,loops){
-        const remaining=name==="mortar" ? fr?.projectiles?.find(p=>p.wep===10)?.impactIn : 0
+        const weapon=name==="mortar" ? 10 : name==="kamikaze" ? 6 : -1
+        const remaining=weapon>=0 ? fr?.projectiles?.find(p=>p.wep===weapon)?.impactIn : 0
         const request={folder:soundFolder,name:name,loops:loops,impactTicks:remaining||0}
         // A delayed reply for one effect must not disable the native mixer.
         call("sound",[JSON.stringify(request)],function(raw){})
@@ -242,6 +341,8 @@ CooShell {
     }
     onScoreChanged: channel("music",score,true)
     onAmbienceChanged: channel("ambient",ambience,true)
+    readonly property string scream: audible && sounds && fr?.projectiles?.some(p=>p.wep===6) ? "kamikaze" : ""
+    onScreamChanged: channel("scream",scream,true)
     onFlightChanged: channel("flight",flight,flight!=="mortar")
     onChargingSoundChanged: { channel("charge",chargingSound==="charge"?"charge":"",false); if(chargingSound==="pin" || chargingSound==="clusterPin")cue(chargingSound) }
     property var usedCues:({})
@@ -281,7 +382,7 @@ CooShell {
         if(s.fireCount>old.fireCount){
             switch(s.firedWeapon){
             case 0: cue("fire"); break
-            case 6: cue("kamikaze"); break
+
             case 9: cue(s.slapHit ? "slap" : "missSlap"); break
             case 10: cue("mortarFire"); break
             case 1: case 3: cue("throwBird"); break
@@ -298,7 +399,8 @@ CooShell {
         for(const blast of f.blasts){
             const [, , radius, ttl, duration, kind, , clusterShell]=blast
             if(duration-ttl>=f.tick-a.tick) continue
-            if(clusterShell) impacts.add("clusterBlast")
+            if(kind===4) impacts.add("mortarBlast")
+            else if(clusterShell) impacts.add("clusterBlast")
             else if(kind===2) impacts.add("mineBlast")
             else if(kind===3 && radius===11) cue("smallBang")
             else if(kind===0) impacts.add(radius===64?"mortarBlast":"pooBlast")
@@ -316,12 +418,14 @@ CooShell {
         const f = root.fr
         if (!f) return root.rw / 2
         const projs = f.projectiles || []
-        if (projs.length > 0) return projs[0].x
-        const ads = f.airdrops || []
-        if (ads.length > 0) return ads[0].x
+        if(strikeX>=0) return strikeX
+        if (projs.length > 0) {
+            const shot=projs[0]
+            return sample(shot.x,matchShot(prevFrame,shot)?.x,matchShot(olderFrame,shot)?.x)
+        }
         const pgs = f.pigeons || []
         const ap = root.st.activePigeon
-        if (ap !== undefined && ap >= 0 && ap < pgs.length && pgs[ap].alive) return pgs[ap].x
+        if (ap !== undefined && ap >= 0 && ap < pgs.length && pgs[ap].alive) return displayCoord(ap,pgs[ap],"x")
         return root.rw / 2
     }
 
@@ -329,10 +433,14 @@ CooShell {
         const f = root.fr
         if (!f) return root.rh / 2
         const projs = f.projectiles || []
-        if (projs.length > 0) return projs[0].y
+        if(strikeX>=0) return strikeY
+        if (projs.length > 0) {
+            const shot=projs[0]
+            return sample(shot.y,matchShot(prevFrame,shot)?.y,matchShot(olderFrame,shot)?.y)
+        }
         const pgs = f.pigeons || []
         const ap = root.st.activePigeon
-        if (ap !== undefined && ap >= 0 && ap < pgs.length && pgs[ap].alive) return pgs[ap].y - 12
+        if (ap !== undefined && ap >= 0 && ap < pgs.length && pgs[ap].alive) return displayCoord(ap,pgs[ap],"y") - 12
         return root.rh / 2
     }
 
@@ -593,10 +701,15 @@ CooShell {
             readonly property bool widen: rival && !tracking && (
                 Math.abs(root.cameraFocusX()-root.lastX)*screenBox.baseK*root.zoom > screenBox.width*.41 ||
                 Math.abs(root.cameraFocusY()-root.lastY)*screenBox.baseK*root.zoom > screenBox.height*.37)
-            property real followX: rival && !tracking ? root.lastX : root.cameraFocusX()
-            property real followY: rival && !tracking ? root.lastY : root.cameraFocusY()
-            Behavior on followX { SmoothedAnimation { velocity: 1150; duration: 200 } }
-            Behavior on followY { SmoothedAnimation { velocity: 900; duration: 200 } }
+            property real followX: 0
+            property real followY: 0
+            readonly property real goalX: rival && !tracking ? root.lastX : root.cameraFocusX()
+            readonly property real goalY: rival && !tracking ? root.lastY : root.cameraFocusY()
+            function glide(dt){
+                const weight=1-Math.exp(-Math.min(dt,.08)*(root.st.phase===4?13:10))
+                followX=Math.abs(goalX-followX)<.015 ? goalX : followX+(goalX-followX)*weight
+                followY=Math.abs(goalY-followY)<.015 ? goalY : followY+(goalY-followY)*weight
+            }
             scale: screenBox.baseK * (splashView.running || widen && !root.manual ? 1 : root.zoom)
             Behavior on scale { NumberAnimation { duration: 360; easing.type: Easing.OutCubic } }
             transformOrigin: Item.TopLeft
@@ -653,13 +766,27 @@ CooShell {
                 y:root.waterLine-6
                 width: root.rw + 2*margin
                 height: Math.max(215,screenBox.height/screenBox.baseK/2+408-root.waterLine)
-                tick: root.frameNo
+                tick: root.sceneTick
             }
 
             Loader {
+                id:supplyView
                 active:!!root.fr?.crate
-                x:root.fr?.crate?.x||0; y:root.fr?.crate?.y||0
-                sourceComponent: SupplyCrate {landed:!!root.fr?.crate?.landed;tick:root.frameNo}
+                readonly property var box: root.fr?.crate
+                property real predictedY: 0
+                onActiveChanged: predictedY=0
+                onXChanged: predictedY=0
+                x:box?.x||0
+                readonly property var prev:root.prevFrame?.crate
+                readonly property var older:root.olderFrame?.crate
+                readonly property real descent:box && prev && box.x===prev.x && box.y>=prev.y ?
+                    root.sample(box.y,prev.y,older?.x===box.x ? older.y : undefined) : (box?.y||0)
+                y:root.spectator && box && !box.landed ? Math.max(descent,Math.min(box.floor??box.y,predictedY)) : descent
+                FrameAnimation {
+                    running: root.spectator && !!supplyView.box && !supplyView.box.landed && root.activeNow && !root.paused && !root.fr?.waiting
+                    onTriggered: supplyView.predictedY=Math.min(supplyView.box.floor??supplyView.box.y,Math.max(supplyView.predictedY,supplyView.box.y)+60*Math.min(frameTime,.1))
+                }
+                sourceComponent: SupplyCrate {landed:supplyView.y>=supplyView.box?.floor;tick:root.sceneTick+root.sceneRemainder}
             }
             // Move small scene items without redrawing the battlefield.
             Item {
@@ -667,8 +794,8 @@ CooShell {
                 readonly property var bird:root.fr?.pigeons?.[root.st.activePigeon]
                 readonly property real rad:(bird?.aim||0)*Math.PI/180
                 visible:!!bird?.alive && root.st.phase===0 && ![4,5,9].includes(root.selected)
-                x:bird?.x||0
-                y:(bird?.y||0)-9
+                x:root.displayCoord(root.st.activePigeon,bird,"x")
+                y:root.displayCoord(root.st.activePigeon,bird,"y")-9
                 Rectangle {
                     visible:root.st.hookX>=0
                     readonly property real dx:(root.st.hookX||0)-aimMark.x
@@ -766,15 +893,15 @@ CooShell {
                         }
                     }
                     visible: (entry.alive && !entry.inRocket) || fallOut.running || floatUp.running
-                    x: entry.x - root.pigeonSpriteSize * 0.5
-                    y: entry.y + fallOffset - root.pigeonSpriteSize * (244.0 / 256.0)
+                    x: root.displayCoord(index,entry,"x") - root.pigeonSpriteSize * 0.5
+                    y: root.displayCoord(index,entry,"y") + fallOffset - root.pigeonSpriteSize * (244.0 / 256.0)
                     width: root.pigeonSpriteSize
                     height: root.pigeonSpriteSize
 
                     BirdPose {
                         anchors.fill:parent
                         visible: (!!entry.alive && !entry.inRocket) || fallOut.running
-                        bird:entry; slot:index; tick:root.fr?.tick || 0
+                        bird:entry; slot:index; tick:entry.anim===1 || !entry.grounded ? root.renderTick : (root.fr?.tick||0)
                         waiting:root.st.activePigeon!==index
                         tool: index===root.st.activePigeon && root.st.phase===0 ? root.selected : -1
                         drilling:index===root.st.activePigeon && !!root.st.pecking
@@ -808,7 +935,7 @@ CooShell {
                 model:root.smoke.length
                 Rectangle {
                     readonly property var puff:root.smoke[index]
-                    readonly property real age:Math.max(0,(root.fr?.tick||0)-(puff?.tick||0))
+                    readonly property real age:Math.max(0,root.renderTick-(puff?.tick||0))
                     width:3+age*0.68; height:width; radius:width/2
                     x:(puff?.x||0)-radius
                     y:(puff?.y||0)-radius-age*0.45
@@ -820,16 +947,17 @@ CooShell {
                 Item {
                     readonly property var shot:root.fr?.projectiles?.[index]
                     visible:!!shot && shot.wep!==6
-                    x:shot?.x||0; y:shot?.y||0
-                    Behavior on x {enabled:!!shot && shot.age>1 && !root.paused; NumberAnimation {duration:26}}
-                    Behavior on y {enabled:!!shot && shot.age>1 && !root.paused; NumberAnimation {duration:26}}
+                    readonly property var prev:root.matchShot(root.prevFrame,shot)
+                    readonly property var older:root.matchShot(root.olderFrame,shot)
+                    x:root.sample(shot?.x||0,prev?.x,older?.x)
+                    y:root.sample(shot?.y||0,prev?.y,older?.y)
                     readonly property bool dropping:shot?.wep===0 || shot?.wep===5 || shot?.wep===10
                     Image {
                         id: thrown
                         visible:shot?.wep===1 || (shot?.wep===3 && !shot.bomblet)
                         width:8;height:8;x:-4;y:-4
                         source:!visible?"":shot.wep===1?"assets/hud/grenade.png":"assets/hud/cluster.png"
-                        rotation:(shot?.age||0)*16;mipmap:true
+                        rotation:root.sample(shot?.age||0,prev?.age,older?.age)*16;mipmap:true
                     }
                     Text {
                         visible:thrown.visible
@@ -859,6 +987,14 @@ CooShell {
                     source:Qt.resolvedUrl("assets/explosions/explosion_"+root.pad2(index+1)+".png")
                 }
             }
+            // Decode the larger set only when the mortar is in use.
+            Repeater {
+                model:root.selected===10 || root.fr?.blasts?.some(b=>b[2]===64) ? 24 : 0
+                Image {
+                    visible:false; asynchronous:true
+                    source:Qt.resolvedUrl("assets/fowlitzer/explosion_"+root.pad2(index+1)+".png")
+                }
+            }
             // Kamikaze rocket_flight sprites
             Repeater {
                 model: root.fr && root.fr.projectiles ? root.fr.projectiles.length : 0
@@ -866,10 +1002,17 @@ CooShell {
                     id: rider
                     readonly property var entry: root.fr?.projectiles?.[index] || ({x:0,y:0})
                     active:entry.wep===6
-                    x:entry.x; y:entry.y
-                    rotation:Math.atan2(entry.vy||0,Math.abs(entry.vx)||1)*180/Math.PI*(entry.vx<0?-1:1)
-                    transform:Scale { xScale:entry.vx<0?-1:1 }
-                    sourceComponent: RocketBird { size:root.pigeonSpriteSize; dark:rider.entry.team===1; tick:root.frameNo }
+                    readonly property var prev:active ? root.matchShot(root.prevFrame,entry) : null
+                    readonly property var older:active ? root.matchShot(root.olderFrame,entry) : null
+                    x:root.sample(entry?.x||0,prev?.x,older?.x)
+                    y:root.sample(entry?.y||0,prev?.y,older?.y)
+                    // Undo the wind increment applied every second flight tick.
+                    readonly property real launchX: (entry.vx||0)-Math.floor((entry.age||0)/2)*(root.fr?.wind||0)
+                    readonly property int facing: launchX<0 ? -1 : 1
+                    transformOrigin: Item.TopLeft
+                    rotation:Math.atan2(entry.vy||0,Math.abs(launchX))*180/Math.PI*facing
+                    sourceComponent: RocketBird { transform:Scale { xScale:rider.facing }
+                        size:root.pigeonSpriteSize; dark:rider.entry.team===1; tick:root.renderTick }
                 }
             }
 
@@ -878,7 +1021,7 @@ CooShell {
                 model: root.fr && root.fr.airdrops ? root.fr.airdrops.length : 0
                 Item {
                     readonly property var entry: root.fr?.airdrops?.[index] || ({x:0,y:0,dir:1})
-                    x: entry.x
+                    x:root.sample(entry.x,root.prevFrame?.airdrops?.[index]?.x,root.olderFrame?.airdrops?.[index]?.x)
                     y: entry.y
                     Repeater {
                         model: 5
@@ -886,7 +1029,7 @@ CooShell {
                             width:root.pigeonSpriteSize; height:width
                             x:(index-2)*25*entry.dir-width/2
                             y:Math.abs(index-2)*5-height/2
-                            flying:true; clock:root.frameNo+index*4; mirrored:entry.dir<0
+                            flying:true; clock:root.renderTick+index*4; mirrored:entry.dir<0
                             dark:root.st.activeTeam===1
                         }
                     }
@@ -924,7 +1067,8 @@ CooShell {
                             rotation:index*137
                         }
                     }
-                    source: Qt.resolvedUrl("assets/explosions/explosion_" + root.pad2(frameIdx) + ".png")
+                    source: Qt.resolvedUrl((entry[2]===64 ? "assets/fowlitzer/" : "assets/explosions/") +
+                                           "explosion_" + root.pad2(frameIdx) + ".png")
                 }
             }
         }

@@ -78,12 +78,22 @@ Item {
                         for(let i=83;i>41;i-=7)c.quadraticCurveTo(i-4,61-(83-i)*.2,i-7,52-(83-i)*.24)
                         c.closePath();paint(collar)
                     }
+                    if(bird.riding){
+                        const bill=d?"#ffc541":"#d1cbb4"
+                        c.beginPath();c.moveTo(78,32);c.lineTo(94,30);c.lineTo(90,48);c.quadraticCurveTo(76,47,78,32)
+                        paint("#4d172d",ink,2)
+                        c.beginPath();c.moveTo(81,44);c.quadraticCurveTo(85,37,90,46);paint("#ff8291")
+                        c.beginPath();c.moveTo(77,33);c.quadraticCurveTo(86,23,97,32);c.lineTo(78,35);paint(bill,ink,2)
+                        c.beginPath();c.moveTo(78,42);c.lineTo(94,48);c.quadraticCurveTo(82,52,78,42);paint(bill,ink,2)
+                        c.beginPath();c.arc(66,31,7.6,0,Math.PI*2);paint("#fffef6",ink,2)
+                    } else {
                     c.beginPath();c.moveTo(77,34);c.quadraticCurveTo(88,28,93,42)
                     c.lineTo(86,39);c.quadraticCurveTo(80,44,77,34)
                     paint(d?"#ffc541":"#d1cbb4",ink,2)
                     c.beginPath();c.moveTo(59,26);c.bezierCurveTo(60,40,74,39,74,27);c.closePath()
                     paint("#fffef6",ink,1.8)
                     c.beginPath(); c.moveTo(56,25);c.lineTo(76,d?29:26);c.strokeStyle=ink;c.lineWidth=2.4;c.stroke()
+                    }
                     if(d){
                         c.beginPath();c.moveTo(42,25);c.bezierCurveTo(36,9,58,3,77,10)
                         c.bezierCurveTo(89,13,89,21,82,24); c.quadraticCurveTo(60,18,42,25)
@@ -99,7 +109,7 @@ Item {
                     }
                 }
             }
-            Rectangle {x:68+bird.glance;y:27;width:5;height:6;radius:3;color:"#15192b";visible:!bird.blink}
+            Rectangle {x:bird.riding?67:68+bird.glance;y:bird.riding?28:27;width:bird.riding?4:5;height:bird.riding?5:6;radius:3;color:"#15192b";visible:!bird.blink}
             Rectangle {visible:bird.blink;x:58;y:27;width:17;height:11;radius:5;color:bird.dark?"#61637b":"#afb3c8"
                 Rectangle {x:1;y:5;width:15;height:2.6;color:"#202039";radius:2}
             }

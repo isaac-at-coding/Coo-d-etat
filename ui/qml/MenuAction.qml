@@ -50,7 +50,7 @@ Item {
             model: 2
             Text {
                 anchors.centerIn: parent
-                anchors.verticalCenterOffset:index===0 ? 2 : 0
+                anchors.verticalCenterOffset:Math.round(button.height*.055)+(index===0 ? 2 : 0)
                 width: parent.width-30
                 horizontalAlignment: Text.AlignHCenter
                 text: button.label

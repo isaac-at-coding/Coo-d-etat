@@ -1,6 +1,6 @@
 #include "sound.h"
 
-// Linux player for the game's clips, matching sound.mm: same clips, trims, voices, fades and
+// Linux and Windows player for the game's clips, matching sound.mm: same clips, trims, voices, fades and
 // the "view stopped drawing" silence. miniaudio loads PulseAudio, PipeWire (through its Pulse
 // server) or ALSA at run time, so the package gains no library dependencies, and a machine
 // with no sound device simply stays silent.
@@ -22,7 +22,7 @@
 #include <mutex>
 #include <set>
 #include <thread>
-#include <unistd.h>
+#include <filesystem>
 
 namespace coo_d_etat::sound {
 namespace {
@@ -125,15 +125,18 @@ private:
     int state_ = 0;
 };
 
-bool readable(const std::string& p) { return access(p.c_str(), R_OK) == 0; }
+bool readable(const std::filesystem::path& p) {
+    std::error_code ec;
+    return std::filesystem::is_regular_file(p, ec);
+}
 
 }  // namespace
 
 bool clip(const std::string& folder, const std::string& name, int loops, int impactTicks) {
     if (!kClips.count(name) || loops < -2 || loops > 0 || folder.empty()) return false;
     const std::string base = folder + "/" + (name == "plop" ? "splashSmall" : name);
-    std::string path = base + ".mp3";
-    if (!readable(path)) path = base + ".wav";
+    auto path = std::filesystem::u8path(base + ".mp3");
+    if (!readable(path)) path = std::filesystem::u8path(base + ".wav");
     if (loops != -2 && !readable(path)) return false;
     if (loops != -2) alive();
     Player::get().post([name, path, loops, impactTicks] {
@@ -161,7 +164,12 @@ bool clip(const std::string& folder, const std::string& name, int loops, int imp
             auto nv = std::make_unique<Voice>();
             // Short effects are decoded once; looping beds and music stream from disk.
             ma_uint32 flags = loops == 0 ? MA_SOUND_FLAG_DECODE : MA_SOUND_FLAG_STREAM;
-            if (ma_sound_init_from_file(&P.engine_, path.c_str(), flags, nullptr, nullptr, &nv->s) != MA_SUCCESS) {
+#ifdef _WIN32
+            const auto open = ma_sound_init_from_file_w;
+#else
+            const auto open = ma_sound_init_from_file;
+#endif
+            if (open(&P.engine_, path.c_str(), flags, nullptr, nullptr, &nv->s) != MA_SUCCESS) {
                 P.voices.erase(slot);
                 return;
             }
@@ -183,7 +191,9 @@ bool clip(const std::string& folder, const std::string& name, int loops, int imp
         } else {
             ma_sound_seek_to_pcm_frame(s, 0);
             const bool ambient = loops == -1 && (name == "city" || name == "coast" || name == "gust");
-            if (ambient) ma_sound_set_fade_in_milliseconds(s, 0, 1, 2500);
+            if (name == "kamikaze")
+                ma_sound_set_fade_in_milliseconds(s, 1, 0.8f, std::clamp(impactTicks, 1, 151)*1000/30);
+            else if (ambient) ma_sound_set_fade_in_milliseconds(s, 0, 1, 2500);
             else ma_sound_set_fade_in_milliseconds(s, 1, 1, 0);
         }
         ma_sound_start(s);

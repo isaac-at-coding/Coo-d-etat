@@ -3,7 +3,7 @@ import QtQuick
 Item {
     id: pose
     required property var bird
-    required property int tick
+    required property real tick
     required property int slot
     property int tool:-1
     property bool charging:false

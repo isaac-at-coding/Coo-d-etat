@@ -512,6 +512,8 @@ std::string CooDEtatGame::step(int input, const std::vector<int64_t>& digests) {
             else finishAttack();
         }
     } else if (phase_ == Phase::Retreat) {
+        // A thrown grenade keeps moving and burning its fuse during escape.
+        if (!projectiles_.empty()) stepProjectiles();
         auto& p=pigeons_[activePigeon_];
         if(p.alive && (activeTeam_==0 || params_.pvp) && curIn<256) {
             const int mask=kInLeft|kInRight|kInJump;
@@ -555,7 +557,7 @@ std::string CooDEtatGame::step(int input, const std::vector<int64_t>& digests) {
 void CooDEtatGame::finishAttack() {
     charging_=false; charge_=0;
     if(pigeons_[activePigeon_].alive && (activeTeam_==0 || params_.pvp)){
-        phase_=Phase::Retreat; turnTicks_=3*kTickHz;
+        phase_=Phase::Retreat; turnTicks_=3*kTickHz/2;
     } else { phase_=Phase::Settle; settleTicks_=18; }
 }
 
@@ -865,7 +867,7 @@ void CooDEtatGame::fireCurrentWeapon(int power, int column, int direction) {
         AirdropRun run;
         run.team = activeTeam_;
         run.y = 18 * kFp;
-        run.vx = (direction ? direction : p.facing) * 1150;
+        run.vx = (direction ? direction : p.facing) * 1725;
         run.x = (run.vx > 0) ? (-24 * kFp) : ((kW + 24) * kFp);
         for (int i = 0; i < 5; ++i) {
             run.dropXs[i] = static_cast<int16_t>(std::clamp(targetX + (i - 2) * 22, 0, kW - 1));
@@ -905,7 +907,11 @@ void CooDEtatGame::fireCurrentWeapon(int power, int column, int direction) {
     pr.fuse = static_cast<int16_t>(grenadeFuseSec() * kTickHz);
     pr.active = true;
     projectiles_.push_back(pr);
-    phase_ = Phase::Action;
+    if ((weapon_ == Weapon::Grenade || weapon_ == Weapon::Cluster) &&
+        (activeTeam_ == 0 || params_.pvp))
+        finishAttack();
+    else
+        phase_ = Phase::Action;
 }
 
 void CooDEtatGame::stepAirdrops() {
@@ -921,7 +927,7 @@ void CooDEtatGame::stepAirdrops() {
                 Projectile blob;
                 blob.x = ad.dropXs[i] * kFp;
                 blob.y = ad.y + 4 * kFp;
-                blob.vx = ad.vx / 6;
+                blob.vx = ad.vx / 9; // Preserve bomb drift at 1.5x squadron speed.
                 blob.vy = 160;
                 blob.weapon = Weapon::Airdrop;
                 blob.team = ad.team;
@@ -936,10 +942,17 @@ void CooDEtatGame::stepAirdrops() {
 
 // Forecast only the audible approach, using the same integer substeps as flight.
 int CooDEtatGame::forecastImpact(Projectile shot) const {
-    if (shot.weapon != Weapon::Fowlitzer || shot.vy <= 0) return -1;
-    for (int tick=1; tick<=40; ++tick) {
-        shot.vx += wind_*2;
-        shot.vy += kGravity;
+    const bool ride = shot.weapon == Weapon::Kamikaze;
+    if (!ride && (shot.weapon != Weapon::Fowlitzer || shot.vy <= 0)) return -1;
+    const int horizon = ride ? 151 - shot.age : 40;
+    for (int tick=1; tick<=horizon; ++tick) {
+        if (ride) {
+            if (tick == horizon) return tick;
+            if ((shot.age + tick) % 2 == 0) shot.vx += wind_;
+        } else {
+            shot.vx += wind_*2;
+            shot.vy += kGravity;
+        }
         const int steps=std::max(std::abs(shot.vx),std::abs(shot.vy))/kFp+1;
         for(int i=0; i<steps; ++i){
             shot.x+=shot.vx/steps;
@@ -1494,7 +1507,7 @@ nlohmann::json CooDEtatGame::summary() const {
 gk::Spec spec() {
     gk::Spec s;
     s.id = "coo-d-etat";
-    s.rulesVersion = 17;
+    s.rulesVersion = 19;
     s.make = [](const std::string& seedHex, const nlohmann::json& params,
                 gk::Limits& lim, std::string& why) -> std::unique_ptr<gk::Game> {
         Params p;

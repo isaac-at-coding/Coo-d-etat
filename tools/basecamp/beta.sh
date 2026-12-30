@@ -2,6 +2,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 source tools/basecamp/env.sh
+# Regenerate the version embedded in the plugin with each release.
+bash tools/basecamp/bcgen
+"$qb/libexec/moc" "${inc[@]}" "$d/coo_d_etat_core_cdylib_glue.h" -o "$d/moc.cpp"
+for f in "$d"/*.cpp; do
+ [[ $f == *_api.cpp ]] && continue
+ clang++ -include arm_acle.h -O1 -std=c++17 -fPIC "${inc[@]}" -c "$f" -o "$f.o"
+done
 fw=/Applications/LogosBasecamp.app/Contents/Frameworks
 mkdir -p "$d/beta"
 clang++ -include arm_acle.h  -O1 -std=c++17 -fPIC "${inc[@]}" -c core/src/coo_d_etat_host.cpp -o "$d/beta/host.o"

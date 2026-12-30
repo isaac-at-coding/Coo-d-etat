@@ -231,7 +231,11 @@ Item {
 
     readonly property bool configuring:setup.visible
     function configure(practice) {
-        setup.training=practice
+        if(practice){
+            setup.launch(true,{teamSize:3,env:-1},"","")
+            return
+        }
+        setup.training=false
         setup.visible=true
         forceActiveFocus()
     }
@@ -419,7 +423,7 @@ Item {
                     id: settings; width: parent.width; spacing: 14
                     RowLayout {
                         Text { text: "Settings"; color: "#fff2d5"; font.pixelSize: 26; font.bold: true; Layout.fillWidth: true }
-                        Text { text: "v0.8.0"; color: "#badced"; font.pixelSize: 15 }
+                        Text { text: "v0.8.5"; color: "#badced"; font.pixelSize: 15 }
                         LogosButton { text: "Done"; onClicked: { menu.options=false; shell.forceActiveFocus() } }
                     }
                     RowLayout {
