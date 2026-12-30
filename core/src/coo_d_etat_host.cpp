@@ -116,6 +116,7 @@ std::unique_ptr<MatchHost> makeHost(
     c.spec = spec();
     c.envPrefix = "COO_D_ETAT";
     c.defaultParams = Params().toJson();
+    c.defaultParams["env"] = 0; // Standard Play starts on Island.
 
     c.input = [](const json& in) {
         if (!in.is_object() || in.empty()) return -1;
@@ -147,7 +148,7 @@ std::unique_ptr<MatchHost> makeHost(
             };
             int slope=p.grounded ? surface(x+4)-surface(x-4) : 0;
             pgs.push_back({
-                {"x", p.x / kFp}, {"y", p.y / kFp}, {"hp", p.hp}, {"team", p.team},
+                {"x", p.x / double(kFp)}, {"y", p.y / double(kFp)}, {"hp", p.hp}, {"team", p.team},
                 {"facing", p.facing}, {"aim", p.aimDeg}, {"alive", p.alive},
                 {"sheltered",g.params().weather==2 && g.sheltered(p)},{"grounded", p.grounded}, {"knocked", p.knocked}, {"spinDeg", p.spinDeg}, {"flaps", p.flapsLeft}, {"inRocket", p.inRocket},
                 {"tumble",p.tumble},{"slope",slope},{"burst",p.burst},{"submerged",p.submerged}, {"landedAt",p.landedAt}, {"landingAngle",p.landingAngle},
@@ -163,7 +164,7 @@ std::unique_ptr<MatchHost> makeHost(
         for (const auto& pr : g.projectiles()) {
             if (!pr.active) continue;
             prjs.push_back({
-                {"x", pr.x / kFp}, {"y", pr.y / kFp}, {"vx", pr.vx}, {"vy", pr.vy},
+                {"x", pr.x / double(kFp)}, {"y", pr.y / double(kFp)}, {"vx", pr.vx}, {"vy", pr.vy},
                 {"wep", static_cast<int>(pr.weapon)}, {"team", pr.team},
                 {"fuse", (pr.fuse + kTickHz - 1) / kTickHz}, {"bomblet", pr.isBomblet},
                 {"age", pr.age},{"impactIn",g.forecastImpact(pr)}
@@ -181,12 +182,16 @@ std::unique_ptr<MatchHost> makeHost(
         const auto& box=g.supply();
         if(box.collectedAt>=0 && g.tick()-box.collectedAt<50)
             out["pickup"]={{"reward",box.reward},{"bird",box.recipient},{"age",g.tick()-box.collectedAt}};
-        if(box.active) out["crate"]={{"x",box.x},{"y",box.y},{"landed",box.landed}};
+        if(box.active) {
+            int floor=box.y;
+            while(floor<g.waterY() && !g.solid(box.x,floor+1)) ++floor;
+            out["crate"]={{"x",box.x},{"y",box.y},{"landed",box.landed},{"floor",floor}};
+        }
 
         json ads = json::array();
         for (const auto& ad : g.airdrops()) {
             if (!ad.active) continue;
-            ads.push_back({{"x", ad.x / kFp}, {"y", ad.y / kFp}, {"dir", ad.vx > 0 ? 1 : -1}});
+            ads.push_back({{"targetX",ad.dropXs[2]}, {"x", ad.x / double(kFp)}, {"y", ad.y / kFp}, {"dir", ad.vx > 0 ? 1 : -1}});
         }
         out["airdrops"] = std::move(ads);
 
@@ -208,7 +213,7 @@ std::unique_ptr<MatchHost> makeHost(
             {"weather",g.params().weather},{"strikeX",g.strikeX()},{"strikeY",g.strikeY()},
             {"waterY",g.waterY()},{"edge",g.edge()},{"suddenTick",kSuddenTick},
             {"activeTeam", t}, {"activePigeon", g.activePigeonIdx()},
-            {"wind", g.wind()}, {"turnSec", (g.turnTicks() + kTickHz - 1) / kTickHz},
+            {"wind", g.wind()}, {"turnTicks",g.turnTicks()}, {"turnSec", (g.turnTicks() + kTickHz - 1) / kTickHz},
             {"aimHeight",kAimHeight},{"hookX",g.hookX()}, {"hookY",g.hookY()}, {"pecking",g.pecking()},
             {"charge", g.charge()}, {"charging", g.charging()},
             {"weapon", static_cast<int>(g.activeWeapon())},

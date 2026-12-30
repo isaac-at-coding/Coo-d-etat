@@ -1,6 +1,6 @@
 import QtQuick
 Item {
-    required property int tick
+    required property real tick
     required property bool landed
     Canvas {
         id: chute

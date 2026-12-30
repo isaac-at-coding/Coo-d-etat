@@ -134,7 +134,9 @@ bool clip(const std::string& folder, const std::string& name, int loops, int imp
                         [key isEqualToString:@"coast"] || [key isEqualToString:@"gust"]);
                     p.volume=ambient ? 0 : clipVolume(key);
                     [p play];
-                    if (ambient) [p setVolume:clipVolume(key) fadeDuration:2.5];
+                    if ([key isEqualToString:@"kamikaze"])
+                        [p setVolume:clipVolume(key)*0.80f fadeDuration:std::clamp(impactTicks,1,151)/30.0];
+                    else if (ambient) [p setVolume:clipVolume(key) fadeDuration:2.5];
                 }
             }
         });

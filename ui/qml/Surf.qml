@@ -58,10 +58,10 @@ Item {
     Canvas {
         id:crest
         width:parent.width; height:14
-        property int tick:surf.tick
+        readonly property int tick:2*Math.floor(surf.tick/2)
         onWidthChanged:requestPaint()
         onVisibleChanged:if(visible)requestPaint()
-        onTickChanged:if(visible && tick%2===0)requestPaint()
+        onTickChanged:if(visible && !surf.stopped)requestPaint()
         onPaint: {
             const c=getContext("2d")
             c.reset()

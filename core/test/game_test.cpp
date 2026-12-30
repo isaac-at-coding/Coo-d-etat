@@ -175,6 +175,35 @@ static int smokeHost() {
     return fails;
 }
 
+static int grenadeEscape() {
+    for (auto weapon : {Weapon::Grenade, Weapon::Cluster}) {
+        Params p;
+        p.env=0; p.pvp=true; p.crates=false;
+        CooDEtatGame g(std::string(64,'1'),p);
+        g.step(kDropBase+2*kW+int(weapon),{});
+        g.step(kInFire,{});
+        g.step(0,{});
+        const int id=g.activePigeonIdx(), x=g.pigeons()[id].x;
+        if(g.turnTicks()!=45 || g.projectiles().size()!=1) return 1;
+        const int fuse=g.projectiles()[0].fuse;
+        for(int i=0;i<45;++i){
+            if(g.phase()!=Phase::Retreat) return 1;
+            g.step(kInRight | (i==0?kInJump:0),{});
+        }
+        if(g.pigeons()[id].x==x || g.phase()!=Phase::Settle || g.projectiles().size()!=1 ||
+           g.projectiles()[0].fuse!=fuse-45) return 1;
+        for(int i=45;i<fuse;++i){
+            if(g.phase()!=Phase::Settle) return 1;
+            g.step(0,{});
+        }
+        if(g.blasts().empty()) return 1;
+        for(int i=0;i<300 && g.phase()==Phase::Settle;++i) g.step(0,{});
+        if(g.phase()!=Phase::Turn || g.activeTeam()!=1) return 1;
+    }
+    puts("Grenade and cluster: immediate escape, continuous fuse and single handover passed");
+    return 0;
+}
+
 int main(int argc, char** argv) {
     gk::test::Options o;
     o.bot = coo_d_etat::bot;
@@ -189,6 +218,7 @@ int main(int argc, char** argv) {
     gk::test::report(sp, defaults, std::max(2, o.games / 3), "default rules");
     o.params = {{"goalChunks", 12}, {"minTicks", 600}};
     int fails = gk::test::run(sp, o);
+    fails += grenadeEscape();
     fails += smokeHost();
     fails += rulesDuel();
     fails += smokeDuel();

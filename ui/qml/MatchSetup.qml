@@ -6,7 +6,7 @@ Rectangle {
     property bool training:false
     property int birds:4
     property int timeIndex:2
-    property int terrain:0
+    property int terrain:1
     property bool windy:true
     property bool supplies:true
     property int weather:0
@@ -18,7 +18,7 @@ Rectangle {
     readonly property bool joining:mode===3
     readonly property var seconds:[10,15,20,30,45,60]
     readonly property var maps:["Random","Island","Canyon","City"]
-    readonly property bool custom:weather!==0 || birds!==4 || timeIndex!==2 || terrain!==0 || !windy || !supplies
+    readonly property bool custom:weather!==0 || birds!==4 || timeIndex!==2 || terrain!==1 || !windy || !supplies
     signal launch(bool practice,var settings,string duel,string code)
     onVisibleChanged:if(visible) row=0
     function adjust(i,d){
@@ -35,7 +35,7 @@ Rectangle {
     function go(){
         if(soloBuild) mode=0
         if(joining && code.text.trim().length!==74){code.forceActiveFocus();return}
-        launch(training||custom||mode!==0,custom?{teamSize:birds,turnSeconds:seconds[timeIndex],wind:windy,crates:supplies,weather:weather,env:terrain-1}:null,["","local","host","join"][mode],code.text.trim())
+        launch(training||custom||mode!==0,(custom||mode!==0)?{teamSize:birds,turnSeconds:seconds[timeIndex],wind:windy,crates:supplies,weather:weather,env:terrain-1}:null,["","local","host","join"][mode],code.text.trim())
     }
     function key(k){
         if(k===Qt.Key_M && !code.activeFocus) mode=(mode+1)%modes.length
@@ -63,14 +63,16 @@ Rectangle {
         Text {x:29;y:22;text:setup.training?"Practice":"Match setup";font.pixelSize:29;font.bold:true;color:"#fff2ce"}
         Chip {x:396;y:23;label:"×";onTapped:setup.visible=false}
         Row {
-            x:23;y:69;spacing:6
+            x:23;y:82;spacing:6
             Repeater {
                 model:setup.modes
                 Chip {
                     required property int index
                     required property string modelData
                     label:modelData
-                    width:setup.soloBuild?414:setup.offline?204:[75,132,94,95][index]
+                    width:setup.soloBuild?414:setup.offline?204:[72,129,83,89][index]
+                    transform:Translate {x:index>=2?23:0}
+                    Rectangle {visible:index===2;x:-18;y:3;width:1;height:28;color:"#7394ab"}
                     color:setup.mode===index?"#157d78":"#203e59"
                     border.color:setup.mode===index?"#6ae2c8":"#45657e"
                     onTapped:{setup.mode=index;setup.parent.forceActiveFocus();if(setup.joining)code.forceActiveFocus()}
@@ -97,14 +99,14 @@ Rectangle {
                     required property string modelData
                     width:416;height:48;radius:13;color:setup.row===index?"#21425f":"#163650"
                     Text {x:14;anchors.verticalCenter:parent.verticalCenter;color:"white";font.bold:true;font.pixelSize:16;text:line.modelData}
-                    Chip {visible:line.index<3 || line.index===5;x:206;y:7;label:"−";onTapped:setup.adjust(line.index,-1)}
+                    Chip {visible:line.index<3 || line.index===5;x:206;y:7;label:line.index===2||line.index===5?"←":"−";onTapped:setup.adjust(line.index,-1)}
                     Text {
                         visible:line.index<3 || line.index===5;x:242;width:130;anchors.verticalCenter:parent.verticalCenter
                         horizontalAlignment:Text.AlignHCenter;color:"#ffe3a2";font.bold:true;font.pixelSize:17
                         fontSizeMode:Text.HorizontalFit;minimumPixelSize:12
                         text:line.index===5?["Clear","Thunderstorm"][setup.weather]:[setup.birds+" v "+setup.birds,setup.seconds[setup.timeIndex]+" sec",setup.maps[setup.terrain]][line.index] || ""
                     }
-                    Chip {visible:line.index<3 || line.index===5;x:372;y:7;label:"+";onTapped:setup.adjust(line.index,1)}
+                    Chip {visible:line.index<3 || line.index===5;x:372;y:7;label:line.index===2||line.index===5?"→":"+";onTapped:setup.adjust(line.index,1)}
                     Chip {
                         visible:line.index===3 || line.index===4;x:326;y:7;width:82
                         property bool on:line.index===3?setup.windy:setup.supplies
@@ -116,7 +118,7 @@ Rectangle {
         }
         Text {x:30;y:setup.joining?192:465;width:setup.joining?400:290;wrapMode:Text.Wrap;color:"#bcd8ea";font.pixelSize:14
             text:setup.joining?"Join an unranked match on Logos Delivery. The host chooses the rules.":setup.mode===2?"Invite a friend through Logos Delivery. Unranked, no RLN claim.":setup.mode===1?"Two players, one keyboard. Swap when the flock changes.":setup.weather===1?"Lightning hits every 10s. Avoid the flash zone and nearby mines.":setup.custom?"Custom rules use Practice. No RLN claim.":setup.training?"Unranked match against the AI. No RLN claim.":"Standard rules against the AI. RLN claims require a live connection."}
-        Chip {visible:!setup.joining;x:338;y:465;width:92;label:"Reset";onTapped:{setup.weather=0;setup.birds=4;setup.setup.timeIndex=setup.mode===2?4:2;setup.terrain=0;setup.windy=setup.supplies=true}}
+        Chip {visible:!setup.joining;x:338;y:465;width:92;label:"Reset";onTapped:{setup.weather=0;setup.birds=4;setup.timeIndex=2;setup.terrain=1;setup.windy=setup.supplies=true}}
         MenuAction {x:25;y:setup.joining?248:528;width:410;height:53;primary:true;label:setup.mode===1?"Start pass & play":setup.mode===2?"Create invite":setup.joining?"Join match":setup.custom||setup.training?"Start practice":"Play";onTapped:setup.go()}
     }
 }

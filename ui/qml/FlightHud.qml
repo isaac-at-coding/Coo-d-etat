@@ -149,11 +149,11 @@ Item {
         const birds=game.fr ? game.fr.pigeons || [] : []
         const result=[]
         for (let i=0; i<birds.length; ++i) {
-            const p=birds[i], cx=world.x+p.x*world.scale
+            const p=birds[i], cx=world.x+game.displayCoord(i,p,"x")*world.scale
             const label=(game.names[i]||"")+"  "+p.hp+(p.sheltered?"  •  Sheltered":"")
             const w=labelWidth(i,label)
             const x=Math.max(2,Math.min(width-w-2,cx-w/2))
-            let y=world.y+(p.y-30)*world.scale-21
+            let y=world.y+(game.displayCoord(i,p,"y")-30)*world.scale-21
             const show=p.alive && !p.inRocket && cx>=0 && cx<=width
             if(show) {
                 for(let j=0;j<result.length;++j) {
@@ -247,8 +247,10 @@ Item {
         width: turn.implicitWidth+34; height:38; radius:19; color:hud.navy
         Text {
             id:turn; anchors.centerIn:parent; font.bold:true; font.pixelSize:hud.width<620?11:15
-            color:hud.s.turnSec<=5?hud.gold:"white"
-            text:hud.s.phase===4?"RETREAT    "+hud.s.turnSec+"s":hud.s.phase===3?"Verifying match…":(game.localDuel?(hud.s.activeTeam===1?"THE JUNTA":"THE ESTABLISHMENT"):game.rivalTurn?"RIVAL TURN":"YOUR TURN")+"    "+(hud.s.turnSec||0)+"s"
+            readonly property bool estimate:game.spectator && hud.s.phase===0 && game.clockTurn===hud.s.turns
+            readonly property int leftSec:estimate?game.rivalSeconds:(hud.s.turnSec||0)
+            color:leftSec<=5?hud.gold:"white"
+            text:hud.s.phase===4?"RETREAT    "+(hud.s.turnTicks/30).toFixed(1)+"s":hud.s.phase===3?"Verifying match…":(game.localDuel?(hud.s.activeTeam===1?"THE JUNTA":"THE ESTABLISHMENT"):game.rivalTurn?"RIVAL TURN":"YOUR TURN")+"    "+(estimate?(leftSec>0?"~"+leftSec+"s":"…"):leftSec+"s")
         }
     }
     Row {

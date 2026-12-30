@@ -3,7 +3,11 @@
 #include "board.h"
 #include "mp.h"
 #include <sodium.h>
+#ifdef _WIN32
+#include <filesystem>
+#else
 #include <sys/stat.h>
+#endif
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
@@ -22,7 +26,7 @@ namespace duel {
 constexpr const char* kGame = "coo-d-etat";
 constexpr size_t kMaxKeys = 4096;      // inputs in one part
 constexpr size_t kPartBytes = 3000;    // send a part before its body nears gk::mp's 4 KiB
-constexpr int kCatchUpPerFrame = 3;    // more than one part waiting (after a restart): catch up at 3x
+
 constexpr int kInviteBytes = 5;        // settings, then the 32-byte room id
 
 inline bool finished(const CooDEtatGame& g) { return g.over() || g.phase() == Phase::VictoryDigest; }
@@ -152,23 +156,42 @@ inline bool unpack(const unsigned char* b, Params& p) {
 inline gk::mp::Key loadKey(const std::string& dir) {
     gk::mp::Key k;
     if (dir.empty()) return gk::mp::Key::make();
+#ifdef _WIN32
+    // Inherit the per-user Basecamp data directory ACL.
+    const auto path = std::filesystem::u8path(dir) / "mp" / "key";
+#else
     const std::string path = dir + "/mp/key";
+#endif
     std::ifstream in(path, std::ios::binary);
     if (in.read(reinterpret_cast<char*>(k.pk.data()), 32) && in.read(reinterpret_cast<char*>(k.sk.data()), 64)) {
         unsigned char check[32];
         if (crypto_sign_ed25519_sk_to_pk(check, k.sk.data()) == 0 && std::equal(check, check + 32, k.pk.begin())) return k;
     }
     k = gk::mp::Key::make();
+    in.close();
+#ifdef _WIN32
+    std::error_code ec;
+    std::filesystem::create_directories(path.parent_path(), ec);
+    if (ec) return k;
+    auto tmp = path;
+    tmp += ".tmp";
+#else
     ::mkdir(dir.c_str(), 0700);
     ::mkdir((dir + "/mp").c_str(), 0700);
     const std::string tmp = path + ".tmp";
+#endif
     {
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
         out.write(reinterpret_cast<const char*>(k.pk.data()), 32);
         out.write(reinterpret_cast<const char*>(k.sk.data()), 64);
     }
+#ifdef _WIN32
+    std::filesystem::rename(tmp, path, ec);
+    if (ec) std::filesystem::remove(tmp, ec);
+#else
     ::chmod(tmp.c_str(), 0600);
     std::rename(tmp.c_str(), path.c_str());
+#endif
     return k;
 }
 
@@ -186,6 +209,8 @@ class Duel {
     size_t shown = 0, consumed = 0;        // the room's parts shown, and inputs shown of the next one
     std::vector<int> pending;              // this turn's inputs, not sent yet
     int pendingTurn = -1;
+    unsigned previews = 0;
+    bool sentAttack = false;
     std::string fault;
     std::vector<int> winners;
     bool ended = false;
@@ -227,12 +252,14 @@ class Duel {
         if (p.seat() != side) { fault = "This match already has two players."; return ""; }
 
         auto* rules = static_cast<const duel::Rules*>(r.game());
-        // The rival's turn plays back at 1.5x while aiming and moving; only a backlog of more than one
-        // part (after a restart, say) is caught up faster.
-        int budget = rules->parts.size() > shown + 1 ? duel::kCatchUpPerFrame : 1 + int(shown < rules->parts.size() && match->phase()==Phase::Turn && (++replayFrame%2)==0);
+        // Leave a few ticks buffered. Never skip a frame of projectile flight.
+        int budget=1;
+        if(shown<rules->parts.size() && match->phase()==Phase::Turn &&
+           (shown+1<rules->parts.size() || rules->parts[shown].second.size()>consumed+3*kTickHz)
+           && ++replayFrame%2==0) budget=2;
         while (budget > 0 && shown < rules->parts.size() && pending.empty()) {
             const auto& keys = rules->parts[shown].second;
-            while (budget > 0 && consumed < keys.size() && fault.empty()) { advance(keys[consumed++]); budget--; }
+            while (budget > 0 && consumed < keys.size() && fault.empty()) { advance(keys[consumed++]); budget--; if(match->phase()!=Phase::Turn) budget=0; }
             if (consumed == keys.size()) { shown++; consumed = 0; }
             if (!fault.empty()) return "";
         }
@@ -251,11 +278,26 @@ class Duel {
         bool mine = false;
         for (auto& d : r.due()) if (d.seat == side) mine = true;
         if (mine) {
-            if (pending.empty()) pendingTurn = match->turnsPlayed();
+            if (pendingTurn!=match->turnsPlayed()) {
+                pendingTurn=match->turnsPlayed();
+                previews=0;
+                sentAttack=false;
+            }
+            const auto phaseBefore=match->phase();
             advance(input);
             pending.push_back(input);
             const bool turnOver = duel::finished(*match) || match->turnsPlayed() != pendingTurn;
-            if (turnOver || pending.size() >= duel::kMaxKeys || duel::encode(pending).dump().size() >= duel::kPartBytes) {
+            // A preview after four seconds, then one more only for a long aim.
+            // Bundle the entire flight, so a late packet cannot strand a rocket.
+            const auto phase=match->phase();
+            const bool attack=!sentAttack && (phase==Phase::Retreat ||
+                (phaseBefore==Phase::Action && phase==Phase::Turn));
+            const bool preview=!attack && !sentAttack && phase==Phase::Turn &&
+                previews<2 && pending.size()>=(previews?8u:4u)*kTickHz;
+            if (turnOver || preview || attack || pending.size() >= duel::kMaxKeys ||
+                (pending.size()>180 && duel::encode(pending).dump().size() >= duel::kPartBytes)) {
+                if(preview) ++previews;
+                if(attack) sentAttack=true;
                 std::string why;
                 const size_t before = rules->parts.size();
                 p.act("turn", duel::encode(pending), why);
